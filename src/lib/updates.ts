@@ -78,5 +78,5 @@ export async function installUpdate(update: Update, onProgress: (fraction: numbe
 
 export function describeCheckError(e: unknown): string {
   const text = e instanceof Error ? e.message : String(e);
-  return `PolarisCal couldn't reach the update server (${text}). Updates are published on GitHub, so this computer needs internet access, and the project's releases must be public.`;
+  return `White Star Calibration couldn't reach the update server (${text}). Updates are published on GitHub, so this computer needs internet access, and the project's releases must be public.`;
 }

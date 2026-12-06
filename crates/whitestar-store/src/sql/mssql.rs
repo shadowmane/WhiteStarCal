@@ -364,6 +364,8 @@ const MIGRATIONS: &[(i64, &str, &str)] = &[
     ),
 ];
 
+// Named before the app became White Star Calibration (it was PolarisCal). Existing
+// databases already have this table and lock name, so they keep them.
 pub(crate) const VERSION_TABLE: &str = "polaris_schema_migrations";
 
 fn batches(script: &str) -> Vec<String> {

@@ -1,7 +1,7 @@
 //! Reading and writing every table row for row, for copies between backends.
 
-use polaris_core::transfer::{Cell, DataSet, TableCount, TableData};
-use polaris_core::{Error, Result};
+use whitestar_core::transfer::{Cell, DataSet, TableCount, TableData};
+use whitestar_core::{Error, Result};
 
 use crate::sql::{Conn, Dialect, Row, Value, params};
 

@@ -119,7 +119,7 @@ function ItemComboBox({
   );
 }
 
-/** A sign-off name: type anyone, or pick a PolarisCal user to print their saved signature. */
+/** A sign-off name: type anyone, or pick a White Star Calibration user to print their saved signature. */
 function SignerComboBox({
   label,
   signers,
@@ -182,7 +182,7 @@ function SignerComboBox({
           ? signer.has_signature
             ? "Their saved signature is printed."
             : "No signature saved for this user (add one on the Users page)."
-          : (description ?? "Not a PolarisCal user, so no signature is printed.")}
+          : (description ?? "Not a White Star Calibration user, so no signature is printed.")}
       </p>
     </div>
   );

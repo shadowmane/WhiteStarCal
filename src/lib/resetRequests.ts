@@ -3,7 +3,7 @@
 import { api } from "./api";
 import { countChanged, useLiveCount } from "./liveCount";
 
-const CHANGED_EVENT = "polariscal:reset-requests-changed";
+const CHANGED_EVENT = "whitestarcal:reset-requests-changed";
 
 /** Tells the badge to check again (e.g. after a password reset). */
 export function resetRequestsChanged() {

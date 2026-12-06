@@ -1,12 +1,12 @@
-// About PolarisCal: version, license, credits, and links to the source.
+// About White Star Calibration: version, license, credits, and links to the source.
 
 import { Button, Modal } from "@heroui/react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Code, ExternalLink, Scale, Sparkle } from "lucide-react";
 
-const REPOSITORY = "https://github.com/shadowmane/PolarisCal";
+const REPOSITORY = "https://github.com/shadowmane/WhiteStarCal";
 
-/** What PolarisCal is built with, and what each part does. */
+/** What White Star Calibration is built with, and what each part does. */
 const CREDITS: { name: string; role: string; url: string }[] = [
   { name: "Tauri", role: "Desktop app framework", url: "https://tauri.app" },
   { name: "Rust", role: "Programming language for the app's core", url: "https://www.rust-lang.org" },
@@ -47,7 +47,7 @@ export function AboutDialog({
                 <Sparkle className="size-6" strokeWidth={2.5} />
               </div>
               <div className="leading-tight">
-                <Modal.Heading>PolarisCal</Modal.Heading>
+                <Modal.Heading>White Star Calibration</Modal.Heading>
                 <p className="text-sm text-muted">{version ? `Version ${version}` : "Calibration tracking"}</p>
               </div>
             </Modal.Header>

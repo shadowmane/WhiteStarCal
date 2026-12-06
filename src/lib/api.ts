@@ -63,7 +63,7 @@ export class ApiError extends Error {
 }
 
 /** Fired when a command reports the session ended or locked, so the auth gate re-checks. */
-export const AUTH_CHANGED_EVENT = "polariscal:auth-changed";
+export const AUTH_CHANGED_EVENT = "whitestarcal:auth-changed";
 
 function isCommandError(e: unknown): e is CommandError {
   return typeof e === "object" && e !== null && "kind" in e && "message" in e;
@@ -73,7 +73,7 @@ async function call<T>(command: string, args?: Record<string, unknown>): Promise
   if (!isTauri()) {
     throw new ApiError(
       "unavailable",
-      "The PolarisCal backend is not available. Run the app with `npm run tauri dev`.",
+      "The White Star Calibration backend is not available. Run the app with `npm run tauri dev`.",
     );
   }
   try {

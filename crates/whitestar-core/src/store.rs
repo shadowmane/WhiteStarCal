@@ -19,7 +19,7 @@ use chrono::NaiveDate;
 
 /// Persistence interface implemented once per database backend.
 ///
-/// Contract every implementation must honor (checked by `polaris-store/tests/store_contract.rs`):
+/// Contract every implementation must honor (checked by `whitestar-store/tests/store_contract.rs`):
 /// * Inputs are normalized/validated with the `normalize` methods in [`crate::model`] and
 ///   [`crate::auth`] before writing; backends additionally enforce rules that need the
 ///   database (parent must be a System, a System with children can't become an

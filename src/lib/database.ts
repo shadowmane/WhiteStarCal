@@ -55,7 +55,7 @@ export function blankDatabase(backend: Backend, from?: DatabaseConfig): Database
     host: previous?.host ?? "",
     port: null,
     instance: backend === "sql_server" ? (previous?.instance ?? null) : null,
-    database: previous?.database ?? "polariscal",
+    database: previous?.database ?? "whitestarcal",
     auth,
     encryption: previous?.encryption ?? "prefer",
   };
@@ -64,17 +64,17 @@ export function blankDatabase(backend: Backend, from?: DatabaseConfig): Database
 /** One sentence about what a connection test found. */
 export function describeCheck(config: DatabaseConfig, check: ConnectionCheck): string {
   if (config.backend === "sqlite" && !check.exists) {
-    return "The file doesn't exist yet. PolarisCal will create a new, empty database there when you save.";
+    return "The file doesn't exist yet. White Star Calibration will create a new, empty database there when you save.";
   }
   const server = check.server_version ? `Connected to ${check.server_version}. ` : "Connected. ";
   if (check.schema_version == null) {
-    return `${server}PolarisCal hasn't been set up in this database yet; it will be when you save.`;
+    return `${server}White Star Calibration hasn't been set up in this database yet; it will be when you save.`;
   }
   const users = check.user_count ?? 0;
   if (users === 0) {
-    return `${server}It holds a PolarisCal database with no user accounts yet.`;
+    return `${server}It holds a White Star Calibration database with no user accounts yet.`;
   }
-  return `${server}It holds a PolarisCal database with ${users} user account${users === 1 ? "" : "s"}.`;
+  return `${server}It holds a White Star Calibration database with ${users} user account${users === 1 ? "" : "s"}.`;
 }
 
 /** The fields of a DatabaseConfig the backend reports validation errors for. */

@@ -12,7 +12,7 @@ pub(crate) mod conn;
 pub(crate) mod mssql;
 
 use chrono::{DateTime, NaiveDate, Utc};
-use polaris_core::Error;
+use whitestar_core::Error;
 
 pub(crate) use conn::{Conn, Pool, Row};
 

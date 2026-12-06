@@ -77,7 +77,7 @@ export function ReportBody({ report, emptyText }: { report: ReportTable; emptyTe
       <div className="mb-3 hidden print:block">
         <h1 className="text-lg font-semibold">{report.title}</h1>
         {report.subtitle && <p className="text-xs">{report.subtitle}</p>}
-        <p className="text-[10px]">Printed {formatDateTime(new Date().toISOString())} from PolarisCal</p>
+        <p className="text-[10px]">Printed {formatDateTime(new Date().toISOString())} from White Star Calibration</p>
       </div>
       {report.rows.length === 0 ? (
         <p className="rounded-xl border border-dashed border-separator px-4 py-10 text-center text-sm text-muted print:hidden">

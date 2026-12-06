@@ -5,8 +5,8 @@
 //! share) that IT maintains once for everyone:
 //!
 //! ```json
-//! { "shared_settings_file": "\\\\server\\share\\PolarisCal\\polariscal-connection.json",
-//!   "database": { "backend": "sqlite", "path": "C:\\...\\polariscal.db" } }
+//! { "shared_settings_file": "\\\\server\\share\\WhiteStarCal\\whitestarcal-connection.json",
+//!   "database": { "backend": "sqlite", "path": "C:\\...\\whitestarcal.db" } }
 //! ```
 //!
 //! While `shared_settings_file` is set, the connection in that file is used and the
@@ -15,11 +15,11 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use polaris_store::DatabaseConfig;
 use serde::{Deserialize, Serialize};
+use whitestar_store::DatabaseConfig;
 
 pub const CONFIG_FILE: &str = "config.json";
-pub const DEFAULT_DB_FILE: &str = "polariscal.db";
+pub const DEFAULT_DB_FILE: &str = "whitestarcal.db";
 
 /// This computer's settings.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -37,7 +37,7 @@ pub struct SharedSettings {
     pub database: DatabaseConfig,
 }
 
-const ABOUT: &str = "PolarisCal shared connection settings. Each computer points at this file \
+const ABOUT: &str = "White Star Calibration shared connection settings. Each computer points at this file \
                      (Settings > Database connection). A relative SQLite path is relative to this file.";
 
 impl SharedSettings {
@@ -112,7 +112,7 @@ pub fn read_shared(path: &Path) -> Result<SharedSettings, String> {
     })?;
     let mut shared: SharedSettings = serde_json::from_str(&text).map_err(|e| {
         format!(
-            "The shared settings file {} isn't valid PolarisCal settings: {e}",
+            "The shared settings file {} isn't valid White Star Calibration settings: {e}",
             path.display()
         )
     })?;
@@ -140,7 +140,7 @@ pub fn write_shared(path: &Path, settings: &SharedSettings) -> Result<(), String
 #[cfg(test)]
 mod tests {
     use super::*;
-    use polaris_store::{Encryption, ServerAuth, ServerConfig};
+    use whitestar_store::{Encryption, ServerAuth, ServerConfig};
 
     #[test]
     fn first_run_writes_default_then_reads_it_back() {
@@ -177,14 +177,14 @@ mod tests {
     #[test]
     fn shared_file_overrides_the_local_connection() {
         let dir = tempfile::tempdir().unwrap();
-        let shared_path = dir.path().join("polariscal-connection.json");
+        let shared_path = dir.path().join("whitestarcal-connection.json");
         let server = DatabaseConfig::Postgres(ServerConfig {
             host: "db.example.local".into(),
             port: None,
             instance: None,
-            database: "polariscal".into(),
+            database: "whitestarcal".into(),
             auth: ServerAuth::Password {
-                username: "polaris".into(),
+                username: "whitestar".into(),
                 password: Some("secret".into()),
             },
             encryption: Encryption::Require,
@@ -206,13 +206,13 @@ mod tests {
         let shared_path = dir.path().join("shared.json");
         fs::write(
             &shared_path,
-            r#"{ "database": { "backend": "sqlite", "path": "polariscal.db" } }"#,
+            r#"{ "database": { "backend": "sqlite", "path": "whitestarcal.db" } }"#,
         )
         .unwrap();
         let DatabaseConfig::Sqlite { path } = read_shared(&shared_path).unwrap().database else {
             panic!("sqlite")
         };
-        assert_eq!(Path::new(&path), dir.path().join("polariscal.db"));
+        assert_eq!(Path::new(&path), dir.path().join("whitestarcal.db"));
     }
 
     #[test]

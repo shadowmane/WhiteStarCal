@@ -1,12 +1,12 @@
-# PolarisCal architecture
+# White Star Calibration architecture
 
-PolarisCal is a standalone Windows desktop app for tracking instruments, systems, and
+White Star Calibration is a standalone Windows desktop app for tracking instruments, systems, and
 their calibration records. It is built with [Tauri 2](https://tauri.app): a Rust
 backend owns all data access and business rules, and a React + [HeroUI v3](https://heroui.com)
 frontend renders the UI inside the Windows WebView2.
 
 ```
-┌───────────────────────────── PolarisCal.exe ─────────────────────────────┐
+┌──────────────────────────── whitestarcal.exe ────────────────────────────┐
 │                                                                          │
 │  React + HeroUI (src/)          Tauri commands (src-tauri/)              │
 │  ─────────────────────   invoke ──────────────────────────               │
@@ -14,12 +14,12 @@ frontend renders the UI inside the Windows WebView2.
 │  lib/api.ts (typed)  ◀───────── CommandError  ── errors → UI shape       │
 │        ▲                              │                                  │
 │        │ generated types              ▼                                  │
-│  src/bindings/*.ts ◀── ts-rs ── polaris-core (crates/polaris-core)       │
+│  src/bindings/*.ts ◀── ts-rs ── whitestar-core (crates/whitestar-core)   │
 │                                  model, validation, schedule rules,      │
 │                                  Store trait                             │
 │                                       ▲                                  │
 │                                       │ implements                       │
-│                                 polaris-store (crates/polaris-store)     │
+│                                 whitestar-store (crates/whitestar-store) │
 │                                  one SQL store for SQLite, PostgreSQL,   │
 │                                  MySQL/MariaDB, and SQL Server           │
 └──────────────────────────────────────────────────────────────────────────┘
@@ -29,8 +29,8 @@ frontend renders the UI inside the Windows WebView2.
 
 | Path | What it is |
 |---|---|
-| `crates/polaris-core` | Domain types, validation, calibration-date rules, and the `Store` trait. No I/O. |
-| `crates/polaris-store` | Database backends. `migrations/<backend>/` holds each backend's SQL migrations. `tests/store_contract.rs` is the behavior every backend must pass. |
+| `crates/whitestar-core` | Domain types, validation, calibration-date rules, and the `Store` trait. No I/O. |
+| `crates/whitestar-store` | Database backends. `migrations/<backend>/` holds each backend's SQL migrations. `tests/store_contract.rs` is the behavior every backend must pass. |
 | `src-tauri` | The desktop shell: config file, app state, and the Tauri commands the UI calls. |
 | `src` | React frontend. `src/bindings` is **generated**; don't edit it by hand. |
 | `docs` | Design notes like this one. |
@@ -51,7 +51,7 @@ These were agreed on before development started (2026-11-20).
 
 ## Core rules
 
-All of these live in `polaris-core` so every backend applies them identically.
+All of these live in `whitestar-core` so every backend applies them identically.
 
 * **Asset tag** is required and unique (case-insensitive). **Description** is required.
 * **Hierarchy**: only Instruments can have a parent, and the parent must be a non-archived
@@ -84,7 +84,7 @@ All of these live in `polaris-core` so every backend applies them identically.
 
 * **First run**: when the database has no accounts, the app shows a setup screen that creates the
   first Administrator. There are no default credentials.
-* **Roles** (`Role` in `polaris-core`, mirrored by `src/lib/permissions.ts`):
+* **Roles** (`Role` in `whitestar-core`, mirrored by `src/lib/permissions.ts`):
 
   | Role | Can |
   |---|---|
@@ -121,7 +121,7 @@ All of these live in `polaris-core` so every backend applies them identically.
 * **Reasons**: editing, archiving, or restoring an existing Instrument, System, service record, or
   file asks for a reason. It's recommended, not required, and stored with the audit entry when given.
 * **Audit trail**: every write inserts an `audit_log` row in the same transaction: user, time, action,
-  subject, reason, and a field-by-field list of old and new values built by `polaris_core::audit`.
+  subject, reason, and a field-by-field list of old and new values built by `whitestar_core::audit`.
   Sign-ins (including failures), sign-outs, password changes, resets and reset requests, and settings changes are
   logged too. In SQLite, triggers reject any `UPDATE` or `DELETE` on the table. Each item's page shows
   its own history; admins see the full log.
@@ -129,7 +129,7 @@ All of these live in `polaris-core` so every backend applies them identically.
 ## Attachments
 
 * An administrator sets the **attachments folders** in Settings, ideally network shares such as
-  `\\server\share\PolarisCal` that every user reaches by the same path: one for calibration
+  `\\server\share\WhiteStarCal` that every user reaches by the same path: one for calibration
   certificates (`attachments_root`, required before anything can be attached) and optional ones for
   photos, service manuals, and other documents (documents and files of type Other). A type without
   its own folder is saved in the certificates folder. Saving checks that this computer can write to
@@ -156,8 +156,8 @@ All of these live in `polaris-core` so every backend applies them identically.
 
 ## Database portability
 
-One `Store` implementation (`polaris-store/src/store.rs`) serves every backend. Its queries are
-written once in a small portable dialect (`polaris-store/src/sql`): numbered placeholders (`?1`,
+One `Store` implementation (`whitestar-store/src/store.rs`) serves every backend. Its queries are
+written once in a small portable dialect (`whitestar-store/src/sql`): numbered placeholders (`?1`,
 which may repeat), `TRUE`/`FALSE`, `LOWER()` for case-insensitive comparison, and helpers instead of
 `RETURNING`, `LIMIT`, and upserts. Just before running, each query is rewritten for the server
 (`$1` for PostgreSQL, `?` with the parameters reordered for MySQL, `@P1` and `1`/`0` for SQL Server).
@@ -167,7 +167,7 @@ which may repeat), `TRUE`/`FALSE`, `LOWER()` for case-insensitive comparison, an
 | SQLite | sqlx | `migrations/sqlite` (versions 1 to 22) | n/a (a file) |
 | PostgreSQL 12+ | sqlx | `migrations/postgres` (5 onward) | No. Use a database account; a blank password falls back to the user's `pgpass.conf`. |
 | MySQL 8 / MariaDB 10.5+ | sqlx | `migrations/mysql` (5 onward) | No. Use a database account. |
-| SQL Server 2016+ / Azure SQL | tiberius | `migrations/mssql` (5 onward), run by PolarisCal's own migrator | **Yes** (SSPI: each person's own Windows account, no stored password) |
+| SQL Server 2016+ / Azure SQL | tiberius | `migrations/mssql` (5 onward), run by White Star Calibration's own migrator | **Yes** (SSPI: each person's own Windows account, no stored password) |
 
 The server schemas match SQLite's version 5, so a schema version means the same thing everywhere
 and future migrations share numbers. All store timestamps in UTC to the microsecond, the finest
@@ -176,28 +176,34 @@ backend (triggers reject updates and deletes). Every backend must pass `tests/st
 CI runs it against SQLite on Windows and against PostgreSQL 17, MySQL 8.4, MariaDB 11.4, and SQL
 Server 2022 in service containers on Linux.
 
+White Star Calibration was called PolarisCal until version 0.7.0. A few names inside
+databases keep the old name, because existing databases already have them: the migration
+files (sqlx refuses to open a database whose applied migrations have changed, comments
+included), SQL Server's `polaris_schema_migrations` table, and its `polariscal_schema` upgrade
+lock. Nobody sees them in the app.
+
 SQLite runs in WAL mode for local files and falls back to rollback journaling when the file is
 on a network share (UNC path), where WAL is unsafe. A shared SQLite file works for a few users but
 a database server is better for more.
 
 ### Preparing a server
 
-Create an empty database (for example `polariscal`) and an account that can create tables, indexes,
-and triggers in it; PolarisCal creates its tables on first connect. On MySQL with binary logging on,
+Create an empty database (for example `whitestarcal`) and an account that can create tables, indexes,
+and triggers in it; White Star Calibration creates its tables on first connect. On MySQL with binary logging on,
 creating the audit triggers may need `log_bin_trust_function_creators = 1` or extra privileges.
 SQL Server's database collation should be case-insensitive (the default). The connection can be
 encrypted; "Always, with a trusted certificate" requires a certificate this computer trusts.
 
 ## Configuration
 
-On first run the app writes `%APPDATA%\com.polariscal.desktop\config.json`, pointing at a
+On first run the app writes `%APPDATA%\com.whitestarcal.desktop\config.json`, pointing at a
 SQLite database in the same folder:
 
 ```json
 {
   "database": {
     "backend": "sqlite",
-    "path": "C:\\Users\\<you>\\AppData\\Roaming\\com.polariscal.desktop\\polariscal.db"
+    "path": "C:\\Users\\<you>\\AppData\\Roaming\\com.whitestarcal.desktop\\whitestarcal.db"
   }
 }
 ```
@@ -206,14 +212,14 @@ Administrators change it from **Settings > Database connection**, or before sign
 connection button in the top-left corner of the sign-in screens. There, if the current database
 works and has accounts, an administrator of it enters their username and password first
 (`unlock_connection_settings`, which unlocks the settings for 10 minutes without starting a session;
-failures are audited as failed sign-ins). Anyone may change it when PolarisCal can't connect, or when
+failures are audited as failed sign-ins). Anyone may change it when White Star Calibration can't connect, or when
 the database has no accounts yet, since they could edit the file anyway. Saving connects first
-(setting PolarisCal up in a new database) and only then writes the file; the user is signed out and
+(setting White Star Calibration up in a new database) and only then writes the file; the user is signed out and
 signs in to the new database.
 
 The **connection light** (`connection_status`, available without signing in; shown on the sign-in
 screens and in the sidebar) is green when connected and set up (sign-in available), yellow when
-connected or the file was found but PolarisCal isn't set up there (no accounts), and red when the
+connected or the file was found but White Star Calibration isn't set up there (no accounts), and red when the
 server refuses the connection or the file is missing. A missing SQLite file is only created on a
 brand-new install; afterwards it's reported, so a moved or deleted database never silently becomes a
 new empty one. **Try again** reopens the configured database (`retry_connection`).
@@ -224,7 +230,7 @@ So IT configures the connection once, every computer can follow a **shared setti
 network share instead:
 
 ```json
-{ "shared_settings_file": "\\\\server\\share\\PolarisCal\\polariscal-connection.json", "database": { ... } }
+{ "shared_settings_file": "\\\\server\\share\\WhiteStarCal\\whitestarcal-connection.json", "database": { ... } }
 ```
 
 The shared file holds `{ "database": { ... } }` in the same format. An administrator can create or
@@ -426,7 +432,7 @@ template as JSON, so a reprint from Issued Certificates looks the same after the
 changes. For internal certificates the PDF is also attached to the item when an attachments
 folder is set.
 
-Calibrated by and Approved by are free text, or a PolarisCal user picked from a list. A
+Calibrated by and Approved by are free text, or a White Star Calibration user picked from a list. A
 user's signature (an image saved on the Users page, in `users.signature`) is printed above
 their line; the store copies it from the user into the certificate when issuing, never from
 what the page sends. A blank Approved by means the person who calibrated it approved it.
@@ -443,7 +449,7 @@ certificate; to include it in a later copy, attach the file again.
 
 ## Installers and updates
 
-PolarisCal runs on **Windows** (WebView2) and **Linux** (WebKitGTK) from the same code; CI builds,
+White Star Calibration runs on **Windows** (WebView2) and **Linux** (WebKitGTK) from the same code; CI builds,
 lints, and tests on both. `npm run tauri build` produces, on Windows, a per-machine `.msi` for IT
 deployment and a per-user NSIS `.exe`; on Linux, an AppImage, a `.deb`, and an `.rpm`. Pushing a
 `v*` tag runs the **Release** workflow: it creates one draft release, builds both systems'

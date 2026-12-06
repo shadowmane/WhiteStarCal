@@ -8,7 +8,7 @@ describe("blankDatabase", () => {
       host: "",
       port: null,
       instance: null,
-      database: "polariscal",
+      database: "whitestarcal",
       auth: { method: "password", username: "", password: null },
       encryption: "prefer",
     });
@@ -42,7 +42,7 @@ describe("describeCheck", () => {
 
   it("explains an empty server database", () => {
     expect(describeCheck(pg, { ...check, schema_version: null, user_count: null })).toBe(
-      "Connected to PostgreSQL 17.2. PolarisCal hasn't been set up in this database yet; it will be when you save.",
+      "Connected to PostgreSQL 17.2. White Star Calibration hasn't been set up in this database yet; it will be when you save.",
     );
   });
 

@@ -9,5 +9,5 @@ fn main() {
         // SAFETY: nothing else is running yet, so no other thread reads the environment.
         unsafe { std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1") };
     }
-    polariscal_lib::run()
+    whitestarcal_lib::run()
 }

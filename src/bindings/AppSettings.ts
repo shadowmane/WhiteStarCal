@@ -10,7 +10,7 @@ export type AppSettings = {
  */
 idle_lock_minutes: number, 
 /**
- * Folder (ideally a UNC share such as `\\server\share\PolarisCal`) where calibration
+ * Folder (ideally a UNC share such as `\\server\share\WhiteStarCal`) where calibration
  * certificates are stored, and the other types too unless they have their own folder.
  * Attaching files is unavailable until it is set.
  */
@@ -28,7 +28,7 @@ service_manuals_root: string | null,
  */
 documents_root: string | null, 
 /**
- * Whether PolarisCal checks online for new versions. Turn off where IT deploys updates.
+ * Whether White Star Calibration checks online for new versions. Turn off where IT deploys updates.
  */
 update_checks: boolean, 
 /**

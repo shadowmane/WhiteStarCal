@@ -112,7 +112,7 @@ pub struct CertificateDetails {
     pub equipment: Vec<CertificateEquipment>,
     #[serde(default)]
     pub calibrated_by: String,
-    /// The PolarisCal user who calibrated it, when picked (their signature is printed).
+    /// The White Star Calibration user who calibrated it, when picked (their signature is printed).
     #[serde(default)]
     pub calibrated_by_id: Option<Id>,
     /// Left blank, the person who calibrated it approves it too.
@@ -313,7 +313,7 @@ pub fn check_image(field: &str, image: &str) -> Result<()> {
     }
 }
 
-/// A PolarisCal user who can sign certificates.
+/// A White Star Calibration user who can sign certificates.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[ts(export)]
 pub struct CertificateSigner {

@@ -3399,66 +3399,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "polaris-core"
-version = "0.6.2"
-dependencies = [
- "argon2",
- "async-trait",
- "chrono",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "ts-rs",
-]
-
-[[package]]
-name = "polaris-store"
-version = "0.6.2"
-dependencies = [
- "async-trait",
- "chrono",
- "polaris-core",
- "serde",
- "serde_json",
- "sqlx",
- "tempfile",
- "tiberius",
- "tokio",
- "tokio-util",
- "ts-rs",
-]
-
-[[package]]
-name = "polariscal"
-version = "0.6.2"
-dependencies = [
- "base64 0.22.1",
- "chrono",
- "gtk",
- "lopdf",
- "mime_guess",
- "polaris-core",
- "polaris-store",
- "rust_xlsxwriter",
- "serde",
- "serde_json",
- "sha2 0.11.1",
- "tauri",
- "tauri-build",
- "tauri-plugin-dialog",
- "tauri-plugin-opener",
- "tauri-plugin-process",
- "tauri-plugin-updater",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "ts-rs",
- "webkit2gtk",
- "webview2-com",
- "windows",
-]
-
-[[package]]
 name = "polling"
 version = "3.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6046,6 +5986,66 @@ name = "weezl"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d4ca08e5ef825b65b056d9efbd95c8750683f0a6d0466d02e96dc2e4e360f3d2"
+
+[[package]]
+name = "whitestar-core"
+version = "0.6.2"
+dependencies = [
+ "argon2",
+ "async-trait",
+ "chrono",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "ts-rs",
+]
+
+[[package]]
+name = "whitestar-store"
+version = "0.6.2"
+dependencies = [
+ "async-trait",
+ "chrono",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tempfile",
+ "tiberius",
+ "tokio",
+ "tokio-util",
+ "ts-rs",
+ "whitestar-core",
+]
+
+[[package]]
+name = "whitestarcal"
+version = "0.6.2"
+dependencies = [
+ "base64 0.22.1",
+ "chrono",
+ "gtk",
+ "lopdf",
+ "mime_guess",
+ "rust_xlsxwriter",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-dialog",
+ "tauri-plugin-opener",
+ "tauri-plugin-process",
+ "tauri-plugin-updater",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "ts-rs",
+ "webkit2gtk",
+ "webview2-com",
+ "whitestar-core",
+ "whitestar-store",
+ "windows",
+]
 
 [[package]]
 name = "whoami"

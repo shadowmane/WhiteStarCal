@@ -5,19 +5,21 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use chrono::{DateTime, Datelike, Local, NaiveDate, SubsecRound, Utc};
-use polaris_core::audit::{
+use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
+use sqlx::{ConnectOptions, Connection};
+use whitestar_core::audit::{
     Actor, AuditEntry, AuditFilter, FieldChange, NewAuditEntry, Snapshot, WriteContext,
     asset_snapshot, attachment_snapshot, calibration_snapshot, created, deleted, diff,
     lookup_snapshot, user_snapshot,
 };
-use polaris_core::auth::{
+use whitestar_core::auth::{
     NewUser, PasswordPolicy, User, UserCredentials, UserUpdate, hash_password,
 };
-use polaris_core::certificate::{
+use whitestar_core::certificate::{
     Certificate, CertificateDetails, CertificateFilter, CertificateKind, CertificateSigner,
     CertificateSummary, CertificateTemplate, check_image,
 };
-use polaris_core::model::{
+use whitestar_core::model::{
     AppSettings, Asset, AssetFilter, AssetInput, AssetKind, Attachment, AttachmentFilter,
     AuditAction, AuditEntity, CalInterval, CalibratedBy, CalibrationFilter, CalibrationInput,
     CalibrationRecord, ConditionReturned, InvoiceInput, LastCost, LookupInput, LookupItem,
@@ -25,13 +27,11 @@ use polaris_core::model::{
     OwnerRequestStatus, Reservation, ReservationCheck, ReservationFilter, ReservationStatus, Role,
     StatusRole, StoreInfo,
 };
-use polaris_core::schedule::{
+use whitestar_core::schedule::{
     add_interval, apply_extension, derive_dates, due_status_with_extension,
 };
-use polaris_core::transfer::{DataSet, TableCount};
-use polaris_core::{Error, Id, Result, Store};
-use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
-use sqlx::{ConnectOptions, Connection};
+use whitestar_core::transfer::{DataSet, TableCount};
+use whitestar_core::{Error, Id, Result, Store};
 
 use crate::sql::{Conn, Dialect, Pool, Row, Value, mssql, params, write_err};
 use crate::{ConnectionCheck, DatabaseConfig};
@@ -174,7 +174,7 @@ impl SqlStore {
                 .unwrap_or("")
                 .trim()
                 .to_string();
-            // These fail on a database PolarisCal hasn't set up yet; that's an answer, not an error.
+            // These fail on a database White Star Calibration hasn't set up yet; that's an answer, not an error.
             let schema_version = conn
                 .scalar(&store.schema_version_sql(), params![])
                 .await
@@ -1792,7 +1792,7 @@ impl Store for SqlStore {
             .await?;
         if existing > 0 {
             return Err(Error::Conflict(
-                "PolarisCal has already been set up. Sign in instead.".into(),
+                "White Star Calibration has already been set up. Sign in instead.".into(),
             ));
         }
         let id = insert_user(&mut tx, &input).await?;

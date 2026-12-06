@@ -137,7 +137,7 @@ pub fn write_workbook(path: &Path, sheets: &[ExportSheet]) -> Result<(), XlsxErr
     let number_fmt = Format::new().set_num_format("General");
     let text_fmt = Format::new().set_align(FormatAlign::Top);
     let generated = Local::now()
-        .format("Generated %Y-%m-%d %H:%M by PolarisCal")
+        .format("Generated %Y-%m-%d %H:%M by White Star Calibration")
         .to_string();
 
     let mut used = Vec::new();

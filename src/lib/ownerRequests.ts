@@ -4,7 +4,7 @@
 import { api } from "./api";
 import { countChanged, useLiveCount } from "./liveCount";
 
-const CHANGED_EVENT = "polariscal:owner-requests-changed";
+const CHANGED_EVENT = "whitestarcal:owner-requests-changed";
 
 /** Tells the badge to check again (after a request is made or decided). */
 export function ownerRequestsChanged() {

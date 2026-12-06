@@ -3,9 +3,9 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
-use polaris_core::Store;
-use polaris_core::auth::User;
-use polaris_core::model::AppSettings;
+use whitestar_core::Store;
+use whitestar_core::auth::User;
+use whitestar_core::model::AppSettings;
 
 use crate::config::{self, AppConfig};
 
@@ -23,7 +23,7 @@ pub async fn open_configured(
     match config.effective_database() {
         Ok(database) => {
             let description = database.describe();
-            if let polaris_store::DatabaseConfig::Sqlite { path } = &database
+            if let whitestar_store::DatabaseConfig::Sqlite { path } = &database
                 && !create_missing_file
                 && !Path::new(path).exists()
             {
@@ -35,7 +35,7 @@ pub async fn open_configured(
                     )),
                 );
             }
-            let store = polaris_store::open(&database)
+            let store = whitestar_store::open(&database)
                 .await
                 .map_err(|e| e.to_string());
             (description, store)

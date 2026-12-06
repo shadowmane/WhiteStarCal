@@ -1,6 +1,6 @@
-# PolarisCal
+# White Star Calibration
 
-Calibration tracking for Windows and Linux. PolarisCal keeps track of instruments and systems (manufacturer,
+Calibration tracking for Windows and Linux. White Star Calibration keeps track of instruments and systems (manufacturer,
 model, serial number, location, department, owner, warranty, and calibration schedule) along with
 the calibration records for each one: when it was calibrated, by whom, at what cost, the certificate
 number, and its condition as received and as returned.
@@ -59,12 +59,12 @@ npm run tauri dev
 ```
 
 On first launch the app creates its config and database under
-`%APPDATA%\com.polariscal.desktop\` and asks you to create the first administrator account.
+`%APPDATA%\com.whitestarcal.desktop\` and asks you to create the first administrator account.
 
 To try things without touching that database, point the app at a scratch folder:
 
 ```powershell
-$env:POLARISCAL_HOME = "C:\temp\polariscal-test"
+$env:WHITESTAR_HOME = "C:\temp\whitestarcal-test"
 npm run tauri dev
 ```
 
@@ -79,12 +79,12 @@ cargo fmt --all
 ```
 
 The store contract tests use a temporary SQLite file. To run them against a server, set
-`POLARISCAL_TEST_DATABASE` to a connection (JSON, as in `config.json`) for an account that may
+`WHITESTAR_TEST_DATABASE` to a connection (JSON, as in `config.json`) for an account that may
 create databases; every test creates its own database there:
 
 ```powershell
-$env:POLARISCAL_TEST_DATABASE = '{"backend":"postgres","host":"localhost","database":"postgres","auth":{"method":"password","username":"postgres","password":"..."},"encryption":"off"}'
-cargo test -p polaris-store --test store_contract
+$env:WHITESTAR_TEST_DATABASE = '{"backend":"postgres","host":"localhost","database":"postgres","auth":{"method":"password","username":"postgres","password":"..."},"encryption":"off"}'
+cargo test -p whitestar-store --test store_contract
 ```
 
 CI does this for PostgreSQL 17, MySQL 8.4, MariaDB 11.4, and SQL Server 2022 on every push.
@@ -113,7 +113,7 @@ distribution, and updates itself), a `.deb`, and an `.rpm`.
 3. The **Release** workflow builds the Windows and Linux installers and update files and attaches
    them to a draft GitHub release. Edit its notes and publish it.
 
-Installed copies check `https://github.com/shadowmane/PolarisCal/releases/latest/download/latest.json`
+Installed copies check `https://github.com/shadowmane/WhiteStarCal/releases/latest/download/latest.json`
 when they start (an administrator can turn this off in Settings) and offer to install the new
 version. That only works once the repository is public.
 

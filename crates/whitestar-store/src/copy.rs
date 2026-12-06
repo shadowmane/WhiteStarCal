@@ -1,9 +1,9 @@
 //! Copying all data from one database to another (SQLite to a server, or back).
 
-use polaris_core::audit::WriteContext;
-use polaris_core::model::AuditAction;
-use polaris_core::transfer::{CopyReport, TableCopy};
-use polaris_core::{Error, Result, Store};
+use whitestar_core::audit::WriteContext;
+use whitestar_core::model::AuditAction;
+use whitestar_core::transfer::{CopyReport, TableCopy};
+use whitestar_core::{Error, Result, Store};
 
 use crate::transfer::label;
 

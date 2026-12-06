@@ -4,12 +4,12 @@
 use std::sync::Arc;
 
 use chrono::{DateTime, NaiveDate, Utc};
-use polaris_core::{Error, Id, Result};
 use sqlx::mysql::{MySqlPool, MySqlRow};
 use sqlx::pool::PoolConnection;
 use sqlx::postgres::{PgPool, PgRow};
 use sqlx::sqlite::{SqlitePool, SqliteRow};
 use sqlx::{AssertSqlSafe, Column as _, MySql, Postgres, Row as _, Sqlite, Transaction};
+use whitestar_core::{Error, Id, Result};
 
 use super::{DbError, Dialect, Rewritten, Value, mssql};
 

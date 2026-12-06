@@ -21,7 +21,7 @@ temperature: string,
  */
 humidity: string, cal_date: string, next_cal_date: string | null, condition_received: ConditionReceived | null, condition_returned: ConditionReturned | null, equipment: Array<CertificateEquipment>, calibrated_by: string, 
 /**
- * The PolarisCal user who calibrated it, when picked (their signature is printed).
+ * The White Star Calibration user who calibrated it, when picked (their signature is printed).
  */
 calibrated_by_id: number | null, 
 /**

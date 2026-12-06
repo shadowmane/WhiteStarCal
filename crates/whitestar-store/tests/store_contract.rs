@@ -2,7 +2,7 @@
 //! same tests run against every backend.
 //!
 //! By default each test gets a new SQLite file. To run them against a server, set
-//! `POLARISCAL_TEST_DATABASE` to a `DatabaseConfig` in JSON for an account that may
+//! `WHITESTAR_TEST_DATABASE` to a `DatabaseConfig` in JSON for an account that may
 //! create databases (see `.github/workflows/ci.yml`); each test then gets its own
 //! new database on that server.
 
@@ -10,12 +10,12 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use chrono::{Days, Local, NaiveDate};
-use polaris_core::audit::{Actor, AuditFilter, WriteContext};
-use polaris_core::auth::{NewUser, PasswordPolicy, UserUpdate, verify_password};
-use polaris_core::certificate::*;
-use polaris_core::model::*;
-use polaris_core::{Error, Store};
-use polaris_store::DatabaseConfig;
+use whitestar_core::audit::{Actor, AuditFilter, WriteContext};
+use whitestar_core::auth::{NewUser, PasswordPolicy, UserUpdate, verify_password};
+use whitestar_core::certificate::*;
+use whitestar_core::model::*;
+use whitestar_core::{Error, Store};
+use whitestar_store::DatabaseConfig;
 
 struct Harness {
     store: Arc<dyn Store>,
@@ -23,15 +23,15 @@ struct Harness {
     _dir: tempfile::TempDir,
 }
 
-/// The server account from `POLARISCAL_TEST_DATABASE`, if tests should use a server.
+/// The server account from `WHITESTAR_TEST_DATABASE`, if tests should use a server.
 fn server_admin() -> Option<DatabaseConfig> {
-    let json = std::env::var("POLARISCAL_TEST_DATABASE").ok()?;
+    let json = std::env::var("WHITESTAR_TEST_DATABASE").ok()?;
     if json.trim().is_empty() {
         return None;
     }
     Some(
         serde_json::from_str(&json)
-            .expect("POLARISCAL_TEST_DATABASE must be a DatabaseConfig in JSON"),
+            .expect("WHITESTAR_TEST_DATABASE must be a DatabaseConfig in JSON"),
     )
 }
 
@@ -54,7 +54,7 @@ fn sqlite_in(dir: &tempfile::TempDir, name: &str) -> DatabaseConfig {
 async fn empty_database() -> (DatabaseConfig, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
     let config = match server_admin() {
-        None | Some(DatabaseConfig::Sqlite { .. }) => sqlite_in(&dir, "polariscal.db"),
+        None | Some(DatabaseConfig::Sqlite { .. }) => sqlite_in(&dir, "whitestarcal.db"),
         Some(admin) => {
             static NEXT: AtomicU32 = AtomicU32::new(0);
             let stamp = std::time::SystemTime::now()
@@ -63,11 +63,11 @@ async fn empty_database() -> (DatabaseConfig, tempfile::TempDir) {
                 .as_millis()
                 % 1_000_000_000;
             let name = format!(
-                "polaris_t{}_{stamp}_{}",
+                "whitestar_t{}_{stamp}_{}",
                 std::process::id(),
                 NEXT.fetch_add(1, Ordering::Relaxed)
             );
-            polaris_store::testing::create_database(&admin, &name)
+            whitestar_store::testing::create_database(&admin, &name)
                 .await
                 .expect("create test database")
         }
@@ -78,7 +78,7 @@ async fn empty_database() -> (DatabaseConfig, tempfile::TempDir) {
 /// A new database with the first admin set up.
 async fn harness() -> Harness {
     let (config, dir) = empty_database().await;
-    let store = polaris_store::open(&config).await.expect("open store");
+    let store = whitestar_store::open(&config).await.expect("open store");
     setup_admin(store.as_ref()).await;
     Harness {
         store,
@@ -290,12 +290,12 @@ async fn fresh_database_is_migrated_and_seeded() {
 async fn reopening_an_existing_database_keeps_data() {
     let (config, _dir) = empty_database().await;
     {
-        let store = polaris_store::open(&config).await.unwrap();
+        let store = whitestar_store::open(&config).await.unwrap();
         setup_admin(store.as_ref()).await;
         let input = asset_input(store.as_ref(), "KEEP-1", AssetKind::Instrument).await;
         store.create_asset(&ctx(), input).await.unwrap();
     }
-    let store = polaris_store::open(&config).await.unwrap();
+    let store = whitestar_store::open(&config).await.unwrap();
     assert_eq!(store.info().await.unwrap().asset_count, 1);
 }
 
@@ -900,7 +900,8 @@ async fn calibration_extensions_authorize_use_past_the_due_date() {
     assert_eq!(a.next_cal_date, Some(today + Days::new(30)));
     assert!(a.calibration_extended);
     assert_eq!(a.due_status, DueStatus::Extended);
-    let summary = polaris_core::schedule::DueSummary::from_assets(std::slice::from_ref(&a), today);
+    let summary =
+        whitestar_core::schedule::DueSummary::from_assets(std::slice::from_ref(&a), today);
     assert_eq!(summary.overdue, 1);
     assert_eq!(summary.attention.len(), 1);
 
@@ -1407,7 +1408,7 @@ async fn stored_items_pause_tracking_and_resume_on_their_schedule() {
     assert_eq!(stored.next_cal_date, due, "the schedule is kept, not moved");
     let today = Local::now().date_naive();
     let summary =
-        polaris_core::schedule::DueSummary::from_assets(std::slice::from_ref(&stored), today);
+        whitestar_core::schedule::DueSummary::from_assets(std::slice::from_ref(&stored), today);
     assert!(
         summary.attention.is_empty(),
         "stored items don't need attention"
@@ -1503,7 +1504,7 @@ async fn aggregate_systems_follow_their_soonest_instrument() {
 
     // The Dashboard counts the Instruments, not the aggregate System as well.
     let all = s.list_assets(&AssetFilter::default()).await.unwrap();
-    let summary = polaris_core::schedule::DueSummary::from_assets(&all, d(2026, 11, 23));
+    let summary = whitestar_core::schedule::DueSummary::from_assets(&all, d(2026, 11, 23));
     assert!(summary.items.iter().all(|i| i.asset.asset_tag != "SYS-A"));
 
     // Only Instruments can be added.
@@ -2225,7 +2226,7 @@ async fn audit_log_is_append_only_in_the_database() {
         "UPDATE audit_log SET username = 'someone else'",
         "DELETE FROM audit_log",
     ] {
-        let err = polaris_store::testing::execute_raw(&h.config, sql)
+        let err = whitestar_store::testing::execute_raw(&h.config, sql)
             .await
             .expect_err(sql);
         assert!(err.to_string().contains("append-only"), "{sql}: {err}");
@@ -2812,7 +2813,7 @@ async fn viewers_request_check_outs_that_technicians_approve_or_decline() {
     );
 }
 
-fn as_user(u: &polaris_core::auth::User) -> WriteContext {
+fn as_user(u: &whitestar_core::auth::User) -> WriteContext {
     WriteContext::new(
         Actor {
             user_id: u.id,
@@ -3322,7 +3323,7 @@ async fn linked_owners_follow_their_user_and_are_managed_with_the_account() {
             .unwrap()
             .is_active
     };
-    let update = |u: &polaris_core::auth::User, on: bool| UserUpdate {
+    let update = |u: &whitestar_core::auth::User, on: bool| UserUpdate {
         display_name: u.display_name.clone(),
         email: None,
         role: Role::Viewer,
@@ -3556,7 +3557,7 @@ async fn populate(store: &dyn Store) {
             &ctx(),
             AppSettings {
                 idle_lock_minutes: 30,
-                attachments_root: Some(r"\\server\share\PolarisCal".into()),
+                attachments_root: Some(r"\\server\share\WhiteStarCal".into()),
                 update_checks: true,
                 currency_symbol: "$".into(),
                 date_format: "system".into(),
@@ -3578,7 +3579,7 @@ async fn visible_state(
     Vec<CalibrationRecord>,
     Vec<Attachment>,
     Vec<Vec<LookupItem>>,
-    Vec<polaris_core::auth::User>,
+    Vec<whitestar_core::auth::User>,
     AppSettings,
 ) {
     let assets = store
@@ -3621,10 +3622,10 @@ async fn visible_state(
 
 /// Copies `source` into the empty `target_config` and checks the result.
 async fn copy_and_verify(source: &dyn Store, target_config: &DatabaseConfig) -> Arc<dyn Store> {
-    let target = polaris_store::open(target_config).await.unwrap();
+    let target = whitestar_store::open(target_config).await.unwrap();
     let source_audit = source.list_audit(&AuditFilter::default()).await.unwrap();
     let report =
-        polaris_store::copy_database(source, target.as_ref(), &ctx(), "the source", "the target")
+        whitestar_store::copy_database(source, target.as_ref(), &ctx(), "the source", "the target")
             .await
             .unwrap();
 
@@ -3685,7 +3686,7 @@ async fn copy_and_verify(source: &dyn Store, target_config: &DatabaseConfig) -> 
         .unwrap();
 
     // A database that already has data is never merged into.
-    let again = polaris_store::copy_database(source, target.as_ref(), &ctx(), "a", "b").await;
+    let again = whitestar_store::copy_database(source, target.as_ref(), &ctx(), "a", "b").await;
     assert!(matches!(again, Err(Error::Conflict(_))), "{again:?}");
     target
 }
@@ -3701,9 +3702,9 @@ async fn copying_a_database_keeps_every_record_and_verifies_counts() {
 
     // And back again into a new database of the backend under test (SQLite -> server).
     let (round_trip, _dir2) = empty_database().await;
-    let fresh = polaris_store::open(&round_trip).await.unwrap();
+    let fresh = whitestar_store::open(&round_trip).await.unwrap();
     drop(fresh);
-    let source = polaris_store::open(&sqlite_in(&dir, "copy-source.db"))
+    let source = whitestar_store::open(&sqlite_in(&dir, "copy-source.db"))
         .await
         .unwrap();
     setup_admin(source.as_ref()).await;
@@ -3718,7 +3719,7 @@ async fn copying_into_a_database_in_use_is_refused() {
     populate(h.store.as_ref()).await;
     let other = harness().await;
     let err =
-        polaris_store::copy_database(h.store.as_ref(), other.store.as_ref(), &ctx(), "a", "b")
+        whitestar_store::copy_database(h.store.as_ref(), other.store.as_ref(), &ctx(), "a", "b")
             .await
             .unwrap_err();
     assert!(err.to_string().contains("already contains data"), "{err}");
@@ -3777,7 +3778,7 @@ async fn certificates_are_numbered_logged_and_keep_their_template() {
     assert_eq!(template, CertificateTemplate::default());
 
     let mut edit = template.clone();
-    edit.organization_name = "Polaris Metrology".into();
+    edit.organization_name = "Example Metrology".into();
     edit.number_pattern = "PM-{YYYY}-{SEQ}".into();
     edit.number_digits = 3;
     edit.next_number = 41;
@@ -3790,7 +3791,7 @@ async fn certificates_are_numbered_logged_and_keep_their_template() {
         .unwrap();
     assert_eq!(first.summary.certificate_number, format!("PM-{year}-041"));
     assert_eq!(first.summary.subject, "Acme Labs");
-    assert_eq!(first.template.organization_name, "Polaris Metrology");
+    assert_eq!(first.template.organization_name, "Example Metrology");
     assert_eq!(first.details.equipment.len(), 1);
     assert_eq!(s.certificate_template().await.unwrap().next_number, 42);
 
@@ -3814,7 +3815,7 @@ async fn certificates_are_numbered_logged_and_keep_their_template() {
     edit.organization_name = "Renamed".into();
     s.update_certificate_template(&ctx(), edit).await.unwrap();
     let again = s.get_certificate(first.summary.id).await.unwrap();
-    assert_eq!(again.template.organization_name, "Polaris Metrology");
+    assert_eq!(again.template.organization_name, "Example Metrology");
     assert_eq!(again.details, first.details);
 
     let all = s

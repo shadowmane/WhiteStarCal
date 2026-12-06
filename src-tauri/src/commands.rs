@@ -10,23 +10,23 @@ use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
 use chrono::{Local, NaiveDate, Utc};
-use polaris_core::audit::{Actor, AuditEntry, AuditFilter, WriteContext};
-use polaris_core::auth::{
+use serde::Serialize;
+use tauri::{AppHandle, State};
+use tauri_plugin_opener::OpenerExt;
+use ts_rs::TS;
+use whitestar_core::audit::{Actor, AuditEntry, AuditFilter, WriteContext};
+use whitestar_core::auth::{
     NewUser, PasswordPolicy, User, UserUpdate, hash_password, verify_password,
 };
-use polaris_core::model::{
+use whitestar_core::model::{
     AppSettings, Asset, AssetFilter, AssetInput, Attachment, AttachmentCategory, AttachmentFilter,
     AttachmentFolder, CalibrationFilter, CalibrationInput, CalibrationRecord, InvoiceInput,
     LastCost, LookupInput, LookupItem, LookupKind, NewAttachment, OwnerChange, OwnerRequest,
     OwnerRequestFilter, OwnerRequestStatus, Reservation, ReservationCheck, ReservationFilter,
     ReservationStatus, StoreInfo,
 };
-use polaris_core::schedule::DueSummary;
-use polaris_core::{Error, FieldError, Id, Store};
-use serde::Serialize;
-use tauri::{AppHandle, State};
-use tauri_plugin_opener::OpenerExt;
-use ts_rs::TS;
+use whitestar_core::schedule::DueSummary;
+use whitestar_core::{Error, FieldError, Id, Store};
 
 use crate::files::{self, FileError};
 use crate::state::{AppState, Session};
@@ -142,7 +142,7 @@ async fn check_session(
         if session.locked {
             return Err(CommandError::new(
                 ErrorKind::Locked,
-                "PolarisCal locked after a period of inactivity.",
+                "White Star Calibration locked after a period of inactivity.",
             ));
         }
         Ok(session.user.id)
@@ -214,7 +214,7 @@ fn start_session(state: &AppState, user: &User) {
 /// failed sign-in takes the same time whether or not the account exists.
 pub(crate) fn dummy_hash() -> &'static str {
     static HASH: OnceLock<String> = OnceLock::new();
-    HASH.get_or_init(|| hash_password("polariscal-timing-equalizer").unwrap_or_default())
+    HASH.get_or_init(|| hash_password("whitestarcal-timing-equalizer").unwrap_or_default())
 }
 
 const BAD_CREDENTIALS: &str = "The username or password is incorrect, or the account is inactive.";
@@ -1246,9 +1246,11 @@ pub async fn attachment_image(
         .as_deref()
         .is_some_and(|t| SHOWABLE_IMAGES.contains(&t));
     if !showable {
-        return Err(
-            Error::validation("id", "This file isn't a picture PolarisCal can show.").into(),
-        );
+        return Err(Error::validation(
+            "id",
+            "This file isn't a picture White Star Calibration can show.",
+        )
+        .into());
     }
     if attachment.size_bytes > MAX_SHOWN_IMAGE_BYTES {
         return Err(Error::validation(
@@ -1305,9 +1307,9 @@ pub async fn check_attachments_folder(state: State<'_, AppState>, path: String) 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use polaris_core::model::Role;
-    use polaris_store::DatabaseConfig;
     use std::time::Duration;
+    use whitestar_core::model::Role;
+    use whitestar_store::DatabaseConfig;
 
     #[test]
     fn validation_errors_keep_their_fields() {
@@ -1342,7 +1344,7 @@ mod tests {
         let config = DatabaseConfig::Sqlite {
             path: dir.path().join("t.db").display().to_string(),
         };
-        let store = polaris_store::open(&config).await.unwrap();
+        let store = whitestar_store::open(&config).await.unwrap();
         let new = |name: &str, role| NewUser {
             username: name.into(),
             display_name: name.into(),

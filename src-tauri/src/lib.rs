@@ -19,10 +19,10 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .setup(|app| {
-            // POLARISCAL_HOME points config and data at another folder, so test
+            // WHITESTAR_HOME points config and data at another folder, so test
             // and demo runs never touch the real database (in %APPDATA% on Windows,
             // ~/.config and ~/.local/share on Linux).
-            let (config_dir, data_dir) = match std::env::var_os("POLARISCAL_HOME") {
+            let (config_dir, data_dir) = match std::env::var_os("WHITESTAR_HOME") {
                 Some(home) => (PathBuf::from(&home), PathBuf::from(home)),
                 None => (app.path().app_config_dir()?, app.path().app_data_dir()?),
             };
@@ -111,5 +111,5 @@ pub fn run() {
             certificates::save_certificate_pdf,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running PolarisCal");
+        .expect("error while running White Star Calibration");
 }

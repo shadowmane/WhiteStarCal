@@ -219,9 +219,9 @@ pub fn check_writable(root: &Path) -> Result<(), FileError> {
     if !root.is_dir() {
         return Err(FileError::RootUnavailable(root.display().to_string()));
     }
-    let probe = root.join(format!(".polariscal-write-test-{}", std::process::id()));
+    let probe = root.join(format!(".whitestarcal-write-test-{}", std::process::id()));
     fs::write(&probe, b"ok").map_err(io_err(format!(
-        "PolarisCal can't write to {}",
+        "White Star Calibration can't write to {}",
         root.display()
     )))?;
     let _ = fs::remove_file(probe);

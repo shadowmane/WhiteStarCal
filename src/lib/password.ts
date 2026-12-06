@@ -1,6 +1,6 @@
 // The organization's password rules (Settings > Administration), so every password form
 // can describe them and check a new password before sending it. The backend checks the
-// same rules (`PasswordPolicy` in polaris-core); its message wins if they ever differ.
+// same rules (`PasswordPolicy` in whitestar-core); its message wins if they ever differ.
 
 import type { PasswordPolicy } from "../bindings/PasswordPolicy";
 import type { User } from "../bindings/User";

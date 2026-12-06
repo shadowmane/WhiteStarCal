@@ -27,7 +27,7 @@ export function CertificatesPage() {
     <>
       <PageHeader
         title="Issued Certificates"
-        description="Every certificate generated in PolarisCal. Open one to save it as a PDF again."
+        description="Every certificate generated in White Star Calibration. Open one to save it as a PDF again."
         actions={
           can("edit_records") && (
             <Button onPress={() => navigate("/certificates/new")}>

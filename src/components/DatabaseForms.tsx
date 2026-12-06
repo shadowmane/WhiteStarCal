@@ -22,7 +22,7 @@ import { type FieldErrors, fieldErrors } from "../lib/forms";
 import { NumberInput, SelectInput, SwitchInput, TextInput } from "./fields";
 import { exampleShareFile, onWindows } from "../lib/platform";
 
-const EXAMPLE_SHARED_FILE = exampleShareFile("polariscal-connection.json");
+const EXAMPLE_SHARED_FILE = exampleShareFile("whitestarcal-connection.json");
 
 function message(e: unknown): string {
   return e instanceof ApiError ? e.message : String(e);
@@ -60,8 +60,8 @@ export function DatabaseFields({
     const picked = await openDialog({
       multiple: false,
       directory: false,
-      title: "Choose a PolarisCal database file",
-      filters: [{ name: "PolarisCal database", extensions: ["db", "sqlite", "sqlite3"] }],
+      title: "Choose a White Star Calibration database file",
+      filters: [{ name: "White Star Calibration database", extensions: ["db", "sqlite", "sqlite3"] }],
     });
     if (typeof picked === "string") onChange({ backend: "sqlite", path: picked });
   }
@@ -83,7 +83,7 @@ export function DatabaseFields({
             value={value.path}
             onChange={(path) => onChange({ ...value, path })}
             error={errors.path}
-            placeholder={String.raw`C:\PolarisCal\polariscal.db`}
+            placeholder={String.raw`C:\White Star Calibration\whitestarcal.db`}
             description="To start a new database, type the path of a file that doesn't exist yet."
             className="flex-1"
           />
@@ -150,7 +150,7 @@ function ServerFields({
         onChange={(database) => onChange({ ...value, database })}
         error={errors.database}
         isRequired
-        description="Create an empty database for PolarisCal first; PolarisCal sets up its tables."
+        description="Create an empty database for White Star Calibration first; the app sets up its tables."
       />
 
       {sqlServer ? (
@@ -189,10 +189,10 @@ function ServerFields({
       ) : (
         <p className="text-xs text-muted">
           {value.backend === "postgres"
-            ? `PostgreSQL doesn't support Windows login from PolarisCal. Use a database account. Leave the password blank to use the one saved in ${
+            ? `PostgreSQL doesn't support Windows login from White Star Calibration. Use a database account. Leave the password blank to use the one saved in ${
                 onWindows ? "this Windows user's pgpass.conf" : "~/.pgpass"
               }.`
-            : "MySQL and MariaDB don't support Windows login from PolarisCal. Use a database account."}
+            : "MySQL and MariaDB don't support Windows login from White Star Calibration. Use a database account."}
         </p>
       )}
 
@@ -318,7 +318,7 @@ export function ConnectionDialog({
       multiple: false,
       directory: false,
       title: "Choose the shared settings file",
-      filters: [{ name: "PolarisCal settings", extensions: ["json"] }],
+      filters: [{ name: "White Star Calibration settings", extensions: ["json"] }],
     });
     if (typeof picked === "string") {
       setSharedPath(picked);
@@ -469,7 +469,7 @@ export function ConnectionDialog({
                   ))}
 
                 <p className="text-xs text-muted">
-                  Saving connects to the database (setting PolarisCal up in it if it's new), then signs you out so you
+                  Saving connects to the database (setting White Star Calibration up in it if it's new), then signs you out so you
                   can sign in there. Data isn't moved; use Copy data to another database for that.
                 </p>
               </form>
@@ -548,7 +548,7 @@ export function CopyDatabaseDialog({
       setResult({
         ok: !inUse,
         text: inUse
-          ? "This database already has PolarisCal data. Copy into a new, empty database instead."
+          ? "This database already has White Star Calibration data. Copy into a new, empty database instead."
           : describeCheck(target, check).replace("when you save", "when you copy"),
       });
     } catch (e) {

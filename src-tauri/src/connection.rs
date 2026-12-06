@@ -1,19 +1,19 @@
 //! Commands for choosing the database and copying data between databases.
 //!
 //! Connection settings belong to this computer (or to a shared settings file), not
-//! to a database. When PolarisCal is connected and set up, only an Administrator
+//! to a database. When White Star Calibration is connected and set up, only an Administrator
 //! may change them: signed in, or by entering an administrator's username and password
 //! on the sign-in screen. When it can't connect, or the database has no accounts yet,
 //! anyone at the computer may, since they could edit the config file anyway.
 
 use std::path::Path;
 
-use polaris_core::auth::verify_password;
-use polaris_core::transfer::CopyReport;
-use polaris_store::{ConnectionCheck, DatabaseConfig, ServerAuth};
 use serde::{Deserialize, Serialize};
 use tauri::State;
 use ts_rs::TS;
+use whitestar_core::auth::verify_password;
+use whitestar_core::transfer::CopyReport;
+use whitestar_store::{ConnectionCheck, DatabaseConfig, ServerAuth};
 
 use crate::commands::{CmdResult, CommandError, ErrorKind, Need, ctx, dummy_hash, require};
 use crate::config::{self, AppConfig, SharedSettings};
@@ -134,32 +134,32 @@ fn resolve(choice: &ConnectionChoice, saved: Option<&DatabaseConfig>) -> CmdResu
 fn shared_path(path: &str) -> CmdResult<String> {
     let path = path.trim();
     if path.is_empty() {
-        return Err(CommandError::from(polaris_core::Error::validation(
+        return Err(CommandError::from(whitestar_core::Error::validation(
             "shared_settings_file",
             "Choose the shared settings file.",
         )));
     }
     if !Path::new(path).is_absolute() {
-        return Err(CommandError::from(polaris_core::Error::validation(
+        return Err(CommandError::from(whitestar_core::Error::validation(
             "shared_settings_file",
             if cfg!(windows) {
-                r"Use a full path such as \\server\share\PolarisCal\polariscal-connection.json."
+                r"Use a full path such as \\server\share\WhiteStarCal\whitestarcal-connection.json."
             } else {
-                "Use a full path such as /mnt/polariscal/polariscal-connection.json."
+                "Use a full path such as /mnt/whitestarcal/whitestarcal-connection.json."
             },
         )));
     }
     Ok(path.to_string())
 }
 
-/// Green, yellow, or red: whether PolarisCal can be used with the database it points to.
+/// Green, yellow, or red: whether White Star Calibration can be used with the database it points to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export)]
 pub enum ConnectionState {
     /// Connected and set up: sign-in is available.
     Ready,
-    /// Connected (or the file was found), but PolarisCal isn't set up there yet.
+    /// Connected (or the file was found), but White Star Calibration isn't set up there yet.
     NotSetUp,
     /// Can't connect, or the file is missing.
     Unavailable,
@@ -217,9 +217,9 @@ async fn connection_status_of(state: &AppState) -> ConnectionStatus {
         (
             ConnectionState::NotSetUp,
             if is_file {
-                "The database file was found, but PolarisCal isn't set up in it yet: it has no accounts."
+                "The database file was found, but White Star Calibration isn't set up in it yet: it has no accounts."
             } else {
-                "Connected, but PolarisCal isn't set up in this database yet: it has no accounts."
+                "Connected, but White Star Calibration isn't set up in this database yet: it has no accounts."
             },
         )
     } else {
@@ -267,7 +267,7 @@ pub async fn unlock_connection_settings(
 ) -> CmdResult<()> {
     let store = state
         .store()
-        .map_err(|_| config_error("PolarisCal isn't connected to a database."))?;
+        .map_err(|_| config_error("White Star Calibration isn't connected to a database."))?;
     let creds = store.credentials(&username).await?;
     let accepted = match &creds {
         Some(c) => {
@@ -332,7 +332,7 @@ pub async fn test_connection(
     require_connection_rights(&state).await?;
     let saved = load_config(&state)?.effective_database().ok();
     let database = resolve(&choice, saved.as_ref())?;
-    Ok(polaris_store::check_connection(&database).await?)
+    Ok(whitestar_store::check_connection(&database).await?)
 }
 
 /// Connects to the chosen database (setting it up if it's new), then saves the
@@ -346,7 +346,7 @@ pub async fn save_connection(
     let mut config = load_config(&state)?;
     let saved = config.effective_database().ok();
     let database = resolve(&choice, saved.as_ref())?;
-    let store = polaris_store::open(&database).await?;
+    let store = whitestar_store::open(&database).await?;
 
     match &choice {
         ConnectionChoice::Local { .. } => {
@@ -392,13 +392,13 @@ pub async fn copy_database(
     let source_name = state.connection().description;
     let target_name = target.describe();
     if saved.as_ref().is_some_and(|s| s.describe() == target_name) {
-        return Err(CommandError::from(polaris_core::Error::validation(
+        return Err(CommandError::from(whitestar_core::Error::validation(
             "",
-            "That's the database PolarisCal is using now. Choose a different one to copy to.",
+            "That's the database White Star Calibration is using now. Choose a different one to copy to.",
         )));
     }
-    let target_store = polaris_store::open(&target).await?;
-    let report = polaris_store::copy_database(
+    let target_store = whitestar_store::open(&target).await?;
+    let report = whitestar_store::copy_database(
         source.as_ref(),
         target_store.as_ref(),
         &ctx(&me, None),
@@ -412,14 +412,14 @@ pub async fn copy_database(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use polaris_store::{Encryption, ServerConfig};
+    use whitestar_store::{Encryption, ServerConfig};
 
     fn pg(user: &str, password: Option<&str>) -> DatabaseConfig {
         DatabaseConfig::Postgres(ServerConfig {
             host: "db".into(),
             port: None,
             instance: None,
-            database: "polariscal".into(),
+            database: "whitestarcal".into(),
             auth: ServerAuth::Password {
                 username: user.into(),
                 password: password.map(Into::into),
@@ -429,8 +429,8 @@ mod tests {
     }
 
     use crate::config::AppConfig;
-    use polaris_core::auth::NewUser;
-    use polaris_core::model::Role;
+    use whitestar_core::auth::NewUser;
+    use whitestar_core::model::Role;
 
     /// A state on a SQLite file in `dir`, with the config file saying so.
     async fn state_on_file(dir: &Path) -> AppState {
@@ -513,8 +513,8 @@ mod tests {
 
     #[test]
     fn blank_password_keeps_the_saved_one_for_the_same_account() {
-        let saved = pg("polaris", Some("secret"));
-        let mut same = pg("polaris", None);
+        let saved = pg("whitestar", Some("secret"));
+        let mut same = pg("whitestar", None);
         keep_saved_password(&mut same, Some(&saved));
         assert_eq!(same, saved);
 
@@ -522,8 +522,8 @@ mod tests {
         keep_saved_password(&mut other_user, Some(&saved));
         assert!(!other_user.has_password());
 
-        let mut typed = pg("polaris", Some("new"));
+        let mut typed = pg("whitestar", Some("new"));
         keep_saved_password(&mut typed, Some(&saved));
-        assert_eq!(typed, pg("polaris", Some("new")));
+        assert_eq!(typed, pg("whitestar", Some("new")));
     }
 }

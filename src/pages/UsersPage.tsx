@@ -443,7 +443,7 @@ export function UsersPage() {
     <>
       <PageHeader
         title="Users"
-        description="Who can sign in to PolarisCal and what they can do. Accounts are deactivated, never deleted, so the audit trail stays intact."
+        description="Who can sign in to White Star Calibration and what they can do. Accounts are deactivated, never deleted, so the audit trail stays intact."
         actions={
           <Button onPress={() => setAdding(true)}>
             <Plus className="size-4" /> Add user

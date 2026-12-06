@@ -3,7 +3,7 @@
 import { api } from "./api";
 import { countChanged, useLiveCount } from "./liveCount";
 
-const CHANGED_EVENT = "polariscal:reservations-changed";
+const CHANGED_EVENT = "whitestarcal:reservations-changed";
 
 /** Tells the Reservations badge (and the Dashboard) to check again. */
 export function reservationsChanged() {

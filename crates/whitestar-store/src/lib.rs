@@ -1,6 +1,6 @@
-//! Database backends for PolarisCal.
+//! Database backends for White Star Calibration.
 //!
-//! One implementation of [`polaris_core::Store`], [`store::SqlStore`], serves every
+//! One implementation of [`whitestar_core::Store`], [`store::SqlStore`], serves every
 //! supported database: a local SQLite file, PostgreSQL, MySQL/MariaDB, and SQL
 //! Server. Queries are written once in a portable dialect (see [`sql`]) and adjusted
 //! per server. [`open`] connects using a [`DatabaseConfig`] and upgrades the schema.
@@ -9,11 +9,11 @@ use std::str::FromStr;
 use std::sync::Arc;
 use std::time::Duration;
 
-use polaris_core::{Error, Result, Store};
 use serde::{Deserialize, Serialize};
 use sqlx::mysql::{MySqlConnectOptions, MySqlPoolOptions, MySqlSslMode};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions, PgSslMode};
 use ts_rs::TS;
+use whitestar_core::{Error, Result, Store};
 
 mod copy;
 mod sql;
@@ -57,7 +57,7 @@ pub struct ServerConfig {
     pub encryption: Encryption,
 }
 
-/// How PolarisCal signs in to a database server.
+/// How White Star Calibration signs in to a database server.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "method", rename_all = "snake_case")]
 #[ts(export)]
@@ -69,7 +69,7 @@ pub enum ServerAuth {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         password: Option<String>,
     },
-    /// The Windows account of whoever is running PolarisCal (SQL Server only).
+    /// The Windows account of whoever is running White Star Calibration (SQL Server only).
     Windows,
 }
 
@@ -100,7 +100,7 @@ impl DatabaseConfig {
         }
     }
 
-    /// The same name [`StoreInfo::backend`](polaris_core::model::StoreInfo) uses.
+    /// The same name [`StoreInfo::backend`](whitestar_core::model::StoreInfo) uses.
     pub fn backend_name(&self) -> &'static str {
         match self {
             DatabaseConfig::Sqlite { .. } => "sqlite",
@@ -180,7 +180,7 @@ impl DatabaseConfig {
                     )),
                     ServerAuth::Windows if !cfg!(windows) => errors.push((
                         "auth",
-                        "Windows sign-in only works when PolarisCal runs on Windows.",
+                        "Windows sign-in only works when White Star Calibration runs on Windows.",
                     )),
                     ServerAuth::Windows => {}
                 }
@@ -192,7 +192,7 @@ impl DatabaseConfig {
             Err(Error::Validation(
                 errors
                     .into_iter()
-                    .map(|(field, message)| polaris_core::FieldError {
+                    .map(|(field, message)| whitestar_core::FieldError {
                         field: field.into(),
                         message: message.into(),
                     })
@@ -256,9 +256,9 @@ pub async fn open(config: &DatabaseConfig) -> Result<Arc<dyn Store>> {
 pub struct ConnectionCheck {
     /// The server's own version string (or SQLite's library version).
     pub server_version: String,
-    /// The PolarisCal schema version, or `None` if PolarisCal hasn't been set up there yet.
+    /// The White Star Calibration schema version, or `None` if White Star Calibration hasn't been set up there yet.
     pub schema_version: Option<i64>,
-    /// How many PolarisCal user accounts exist, when the schema is present.
+    /// How many White Star Calibration user accounts exist, when the schema is present.
     pub user_count: Option<i64>,
     /// For SQLite: whether the file exists yet.
     pub exists: bool,
@@ -346,7 +346,7 @@ pub(crate) fn pg_options(s: &ServerConfig) -> Result<PgConnectOptions> {
             Encryption::Require => PgSslMode::Require,
             Encryption::Verify => PgSslMode::VerifyFull,
         })
-        .application_name("PolarisCal"))
+        .application_name("White Star Calibration"))
 }
 
 pub(crate) fn mysql_options(s: &ServerConfig) -> Result<MySqlConnectOptions> {
@@ -380,7 +380,7 @@ pub(crate) fn mssql_options(s: &ServerConfig) -> Result<(tiberius::Config, bool)
         config.instance_name(instance);
     }
     config.database(&s.database);
-    config.application_name("PolarisCal");
+    config.application_name("White Star Calibration");
     match &s.auth {
         ServerAuth::Password { username, password } => config.authentication(
             AuthMethod::sql_server(username, password.clone().unwrap_or_default()),

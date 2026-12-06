@@ -5,13 +5,13 @@
 use std::path::{Path, PathBuf};
 
 use base64::Engine as _;
-use polaris_core::certificate::{
+use tauri::{AppHandle, State, Webview};
+use tauri_plugin_opener::OpenerExt;
+use whitestar_core::certificate::{
     Certificate, CertificateDetails, CertificateFilter, CertificatePaper, CertificateSigner,
     CertificateSummary, CertificateTemplate, MAX_IMAGE_BYTES,
 };
-use polaris_core::{Error, Id};
-use tauri::{AppHandle, State, Webview};
-use tauri_plugin_opener::OpenerExt;
+use whitestar_core::{Error, Id};
 
 use crate::commands::{CmdResult, CommandError, ErrorKind, Need, ctx, require};
 use crate::state::AppState;
@@ -274,7 +274,7 @@ async fn print_to_pdf(
             settings.set("output-file-format", Some("pdf"));
             settings.set("output-uri", Some(&uri));
             let size = gtk::PaperSize::new_custom(
-                "polariscal-certificate",
+                "whitestarcal-certificate",
                 "Certificate",
                 width,
                 height,

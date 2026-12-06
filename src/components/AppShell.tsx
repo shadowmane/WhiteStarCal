@@ -256,15 +256,15 @@ export function AppShell() {
         <button
           type="button"
           onClick={() => setAboutOpen(true)}
-          aria-label="About PolarisCal"
-          title="About PolarisCal"
+          aria-label="About White Star Calibration"
+          title="About White Star Calibration"
           className="mb-4 flex items-center gap-2.5 rounded-lg px-3 py-1 text-left outline-none hover:bg-default focus-visible:ring-2 focus-visible:ring-accent"
         >
           <div className="grid size-8 place-items-center rounded-lg bg-accent text-accent-foreground">
             <Sparkle className="size-4.5" strokeWidth={2.5} />
           </div>
           <div className="leading-tight">
-            <div className="text-[15px] font-semibold tracking-tight">PolarisCal</div>
+            <div className="text-[15px] font-semibold tracking-tight">White Star Calibration</div>
             <div className="text-[11px] text-muted">{version.data ? `Version ${version.data}` : " "}</div>
           </div>
         </button>

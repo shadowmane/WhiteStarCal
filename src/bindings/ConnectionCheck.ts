@@ -9,11 +9,11 @@ export type ConnectionCheck = {
  */
 server_version: string, 
 /**
- * The PolarisCal schema version, or `None` if PolarisCal hasn't been set up there yet.
+ * The White Star Calibration schema version, or `None` if White Star Calibration hasn't been set up there yet.
  */
 schema_version: number | null, 
 /**
- * How many PolarisCal user accounts exist, when the schema is present.
+ * How many White Star Calibration user accounts exist, when the schema is present.
  */
 user_count: number | null, 
 /**

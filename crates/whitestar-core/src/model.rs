@@ -484,7 +484,7 @@ pub struct AssetInput {
     pub in_service_date: Option<NaiveDate>,
     /// Filled in from the earliest calibration record if left empty.
     pub first_cal_date: Option<NaiveDate>,
-    /// The last calibration before PolarisCal tracked the item. It is the item's
+    /// The last calibration before White Star Calibration tracked the item. It is the item's
     /// last calibration date only while it has no calibration records; afterwards
     /// the latest record's date wins, but this value is kept.
     pub last_cal_date: Option<NaiveDate>,
@@ -897,7 +897,7 @@ pub struct AttachmentFilter {
 pub struct AppSettings {
     /// Minutes without activity before the app locks and asks for the password.
     pub idle_lock_minutes: u32,
-    /// Folder (ideally a UNC share such as `\\server\share\PolarisCal`) where calibration
+    /// Folder (ideally a UNC share such as `\\server\share\WhiteStarCal`) where calibration
     /// certificates are stored, and the other types too unless they have their own folder.
     /// Attaching files is unavailable until it is set.
     pub attachments_root: Option<String>,
@@ -910,7 +910,7 @@ pub struct AppSettings {
     /// Where documents and other files go; the certificates folder when unset.
     #[serde(default)]
     pub documents_root: Option<String>,
-    /// Whether PolarisCal checks online for new versions. Turn off where IT deploys updates.
+    /// Whether White Star Calibration checks online for new versions. Turn off where IT deploys updates.
     #[serde(default = "default_true")]
     pub update_checks: bool,
     /// Shown before amounts of money throughout the app, e.g. "$" or "€".
@@ -995,7 +995,7 @@ impl AppSettings {
             {
                 return Err(Error::validation(
                     field,
-                    "Use a full path such as \\\\server\\share\\PolarisCal or D:\\PolarisCal.",
+                    "Use a full path such as \\\\server\\share\\WhiteStarCal or D:\\White Star Calibration.",
                 ));
             }
         }
@@ -1147,7 +1147,7 @@ mod tests {
         s.normalize().unwrap();
         assert_eq!(s.attachments_root, None, "blank means unset");
 
-        for ok in [r"\\server\share\PolarisCal", r"D:\Cal", "//server/share"] {
+        for ok in [r"\\server\share\WhiteStarCal", r"D:\Cal", "//server/share"] {
             let mut s = AppSettings {
                 idle_lock_minutes: 15,
                 attachments_root: Some(ok.into()),

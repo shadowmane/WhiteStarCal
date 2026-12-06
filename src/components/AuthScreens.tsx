@@ -24,7 +24,7 @@ function Brand() {
         <Sparkle className="size-6" strokeWidth={2.5} />
       </div>
       <div>
-        <div className="text-xl font-semibold tracking-tight">PolarisCal</div>
+        <div className="text-xl font-semibold tracking-tight">White Star Calibration</div>
         <div className="text-xs text-muted">{version ? `Version ${version}` : " "}</div>
       </div>
     </div>
@@ -139,7 +139,7 @@ export function ConnectionErrorScreen({ message, onRetry }: { message: string; o
   return (
     <AuthLayout
       title="Can't open the database"
-      description="PolarisCal couldn't connect to its database."
+      description="White Star Calibration couldn't connect to its database."
       onConnectionChanged={onRetry}
     >
       <ErrorBanner message={message} />
@@ -189,7 +189,7 @@ export function SetupScreen({ onDone }: { onDone: () => void }) {
   return (
     <AuthLayout
       onConnectionChanged={onDone}
-      title="Set up PolarisCal"
+      title="Set up White Star Calibration"
       description="This database has no accounts yet. Create the first administrator; you can add everyone else afterwards."
     >
       <ErrorBanner message={message} />
@@ -228,7 +228,7 @@ export function SetupScreen({ onDone }: { onDone: () => void }) {
         </Button>
       </Form>
       <p className="mt-6 border-t border-separator pt-4 text-sm text-muted">
-        Already using PolarisCal elsewhere in your organization?{" "}
+        Already using White Star Calibration elsewhere in your organization?{" "}
         <button type="button" className="text-link hover:underline" onClick={() => setChanging(true)}>
           Connect to an existing database
         </button>
@@ -429,7 +429,7 @@ export function LockScreen({
             <Lock className="size-5" />
           </div>
           <div>
-            <div className="font-semibold">PolarisCal is locked</div>
+            <div className="font-semibold">White Star Calibration is locked</div>
             <div className="text-sm text-muted">
               Signed in as {user.display_name} ({user.username})
             </div>

@@ -56,7 +56,7 @@ export function CollapsibleCard({
   defaultOpen?: boolean;
   children: ReactNode;
 }) {
-  const key = `polariscal.section.${rememberAs}`;
+  const key = `whitestarcal.section.${rememberAs}`;
   const [open, setOpen] = useState(() => readOpen(key, defaultOpen));
   const contentId = useId();
   function toggle() {

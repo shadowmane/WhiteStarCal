@@ -1,6 +1,6 @@
 [package]
-name = "polaris-store"
-description = "PolarisCal database backends implementing polaris_core::Store"
+name = "whitestar-store"
+description = "White Star Calibration database backends implementing whitestar_core::Store"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,7 +9,7 @@ repository.workspace = true
 [dependencies]
 async-trait.workspace = true
 chrono.workspace = true
-polaris-core.workspace = true
+whitestar-core.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sqlx = { workspace = true, features = ["sqlite", "postgres", "mysql", "tls-native-tls"] }

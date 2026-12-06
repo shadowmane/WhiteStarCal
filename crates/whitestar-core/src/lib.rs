@@ -1,4 +1,4 @@
-//! PolarisCal core: the domain model, business rules, and the [`Store`] trait
+//! White Star Calibration core: the domain model, business rules, and the [`Store`] trait
 //! that every database backend (SQLite, PostgreSQL, MySQL, SQL Server) implements.
 //!
 //! Nothing in this crate touches a database or the UI. Rules that every backend

@@ -38,7 +38,7 @@ export function UpdateNotice({ enabled, signedIn }: { enabled: boolean; signedIn
       ? "Downloading…"
       : progress < 1
         ? `Downloading… ${Math.round(progress * 100)}%`
-        : "Installing; PolarisCal will restart…";
+        : "Installing; White Star Calibration will restart…";
 
   return (
     <div role="status" aria-live="polite" className="fixed right-6 bottom-6 z-[100] w-[22rem] print:hidden">
@@ -48,10 +48,10 @@ export function UpdateNotice({ enabled, signedIn }: { enabled: boolean; signedIn
             <ArrowDownCircle className="size-4" />
           </span>
           <div className="min-w-0 flex-1">
-            <div className="font-medium">PolarisCal {update.version} is available</div>
+            <div className="font-medium">White Star Calibration {update.version} is available</div>
             <div className="text-xs text-muted">
               {signedIn
-                ? "Updating restarts PolarisCal, so save any open work first."
+                ? "Updating restarts White Star Calibration, so save any open work first."
                 : "Update now, then sign in to the new version."}
             </div>
           </div>

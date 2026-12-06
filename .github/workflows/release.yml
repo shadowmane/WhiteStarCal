@@ -2,7 +2,7 @@ name: Release
 
 # Push a tag such as v0.2.0 (matching the version in Cargo.toml) to build the
 # Windows and Linux installers and the signed update files. They're attached to a
-# draft GitHub release; publishing the draft makes it the version PolarisCal updates to,
+# draft GitHub release; publishing the draft makes it the version White Star Calibration updates to,
 # on both systems.
 on:
   push:
@@ -53,7 +53,7 @@ jobs:
             # show up in the release list.
             id=$(gh api -X POST "repos/$GITHUB_REPOSITORY/releases" \
               -f tag_name="$tag" -f target_commitish="$GITHUB_SHA" \
-              -f name="PolarisCal $tag" \
+              -f name="White Star Calibration $tag" \
               -f body="See the commits since the previous release for what changed." \
               -F draft=true --jq .id)
           fi

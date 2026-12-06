@@ -68,7 +68,7 @@ function SecurityCard({ settings, onSaved }: { settings?: AppSettings; onSaved: 
               }}
               minValue={1}
               error={error}
-              description="PolarisCal locks after this long without keyboard or mouse activity. Applies to everyone."
+              description="White Star Calibration locks after this long without keyboard or mouse activity. Applies to everyone."
               className="max-w-xs"
             />
             <Button className="mt-6" variant="secondary" isPending={busy} onPress={() => void save()}>
@@ -77,7 +77,7 @@ function SecurityCard({ settings, onSaved }: { settings?: AppSettings; onSaved: 
           </div>
         ) : (
           <p className="text-sm text-muted">
-            PolarisCal locks after {idleLockMinutes} minutes without activity. An administrator can change this.
+            White Star Calibration locks after {idleLockMinutes} minutes without activity. An administrator can change this.
           </p>
         )}
       </Card.Content>
@@ -238,7 +238,7 @@ function UpdatesCard({ version, settings, onSaved }: { version?: string; setting
     setStatus(undefined);
     try {
       const found = await checkForUpdate();
-      setStatus({ ok: true, text: found ? `Version ${found.version} is available.` : "PolarisCal is up to date." });
+      setStatus({ ok: true, text: found ? `Version ${found.version} is available.` : "White Star Calibration is up to date." });
     } catch (e) {
       setStatus({ ok: false, text: describeCheckError(e) });
     } finally {
@@ -276,7 +276,7 @@ function UpdatesCard({ version, settings, onSaved }: { version?: string; setting
       <Card.Header>
         <Card.Title>Updates</Card.Title>
         <Card.Description>
-          You're running PolarisCal {version ?? ""}. New versions are signed, so only official releases install.
+          You're running White Star Calibration {version ?? ""}. New versions are signed, so only official releases install.
         </Card.Description>
       </Card.Header>
       <Card.Content className="flex flex-col gap-4">
@@ -310,7 +310,7 @@ function UpdatesCard({ version, settings, onSaved }: { version?: string; setting
         {isAdmin && settings && (
           <SwitchInput
             label="Check for updates automatically"
-            description="Each computer looks for a new version when PolarisCal starts. Turn this off if IT deploys updates instead. Applies to everyone."
+            description="Each computer looks for a new version when White Star Calibration starts. Turn this off if IT deploys updates instead. Applies to everyone."
             isSelected={settings.update_checks}
             isDisabled={busy === "toggle"}
             onChange={(on) => void toggle(on)}
@@ -503,7 +503,7 @@ function AttachmentsFolderCard({ settings, onSaved }: { settings?: AppSettings; 
     try {
       await api.checkAttachmentsFolder(folders[key]);
       setErrors((e) => ({ ...e, [key]: undefined }));
-      toast.success("PolarisCal can write to this folder");
+      toast.success("White Star Calibration can write to this folder");
     } catch (e) {
       setErrors((errs) => ({ ...errs, [key]: e instanceof ApiError ? e.message : String(e) }));
     } finally {
@@ -542,7 +542,7 @@ function AttachmentsFolderCard({ settings, onSaved }: { settings?: AppSettings; 
         <LockableTitle locked={!isAdmin}>Attachments folders</LockableTitle>
         <Card.Description>
           Files are copied into these folders, in a folder per item, by type. Use network shares (for example
-          {EXAMPLE_SHARE}) that everyone using PolarisCal can reach with the same path
+          {EXAMPLE_SHARE}) that everyone using White Star Calibration can reach with the same path
           {onWindows ? "" : " (mounted at the same place on every computer)"}.
         </Card.Description>
       </Card.Header>
@@ -736,8 +736,8 @@ export function SettingsPage() {
                   <LockableTitle locked={!isAdmin}>Database connection</LockableTitle>
                   <Card.Description>
                     {isAdmin
-                      ? "Where this computer's PolarisCal keeps its data: a SQLite file, or a PostgreSQL, MySQL/MariaDB, or SQL Server database."
-                      : "Where PolarisCal keeps its data. An administrator can change this."}
+                      ? "Where this computer's White Star Calibration keeps its data: a SQLite file, or a PostgreSQL, MySQL/MariaDB, or SQL Server database."
+                      : "Where White Star Calibration keeps its data. An administrator can change this."}
                   </Card.Description>
                 </Card.Header>
                 <Card.Content>

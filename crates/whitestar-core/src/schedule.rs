@@ -299,7 +299,7 @@ mod tests {
     #[test]
     fn first_date_counts_a_manually_entered_last_date() {
         // Item brought over with a last calibration of 2026-03-15, then its first
-        // calibration recorded in PolarisCal: March is still the earliest known one.
+        // calibration recorded in White Star Calibration: March is still the earliest known one.
         let r = derive_dates(
             None,
             Some(d(2026, 3, 15)),
