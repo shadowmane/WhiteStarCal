@@ -11,7 +11,12 @@ user_id: number | null,
 /**
  * The username at the time, kept even if the account is later renamed.
  */
-username: string, action: AuditAction, entity: AuditEntity, entity_id: number | null, 
+username: string, 
+/**
+ * The computer it came from: its name, or its IP address when it has no name.
+ * Empty for entries from before version 0.7.1.
+ */
+computer: string | null, action: AuditAction, entity: AuditEntity, entity_id: number | null, 
 /**
  * The asset this entry concerns (an asset itself, or a calibration record's asset).
  */

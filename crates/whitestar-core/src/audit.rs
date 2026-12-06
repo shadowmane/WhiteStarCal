@@ -71,6 +71,9 @@ pub struct AuditEntry {
     pub user_id: Option<Id>,
     /// The username at the time, kept even if the account is later renamed.
     pub username: String,
+    /// The computer it came from: its name, or its IP address when it has no name.
+    /// Empty for entries from before version 0.7.1.
+    pub computer: Option<String>,
     pub action: AuditAction,
     pub entity: AuditEntity,
     pub entity_id: Option<Id>,

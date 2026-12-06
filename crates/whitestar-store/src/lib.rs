@@ -16,12 +16,14 @@ use ts_rs::TS;
 use whitestar_core::{Error, Result, Store};
 
 mod access;
+mod computer;
 mod copy;
 mod sql;
 pub mod store;
 mod transfer;
 
 pub use access::PermissionProblem;
+pub use computer::this_computer;
 pub use copy::copy_database;
 
 const POOL_SIZE: u32 = 5;

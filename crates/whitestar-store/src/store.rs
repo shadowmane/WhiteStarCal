@@ -83,6 +83,7 @@ impl SqlStore {
 
     /// Connects without touching the schema.
     async fn connect(config: &DatabaseConfig, create: bool) -> Result<Self> {
+        crate::computer::init(config.server().map(|s| s.host.as_str()));
         let unreachable = |e: &dyn std::fmt::Display| {
             Error::Config(format!("Can't connect to {}: {e}", config.describe()))
         };
@@ -1033,8 +1034,8 @@ pub(crate) async fn write_audit(conn: &mut Conn, entry: NewAuditEntry) -> Result
         .map_err(|e| Error::Database(format!("could not encode audit changes: {e}")))?;
     conn.execute(
         "INSERT INTO audit_log (occurred_at, user_id, username, action, entity, entity_id,
-                                asset_id, entity_label, reason, changes)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                                asset_id, entity_label, reason, changes, computer)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
         params![
             now(),
             entry.user_id,
@@ -1045,7 +1046,8 @@ pub(crate) async fn write_audit(conn: &mut Conn, entry: NewAuditEntry) -> Result
             entry.asset_id,
             &entry.entity_label,
             &entry.reason,
-            changes
+            changes,
+            crate::computer::this_computer()
         ],
     )
     .await?;
@@ -1059,6 +1061,7 @@ fn map_audit(row: &Row) -> Result<AuditEntry> {
         occurred_at: row.get("occurred_at")?,
         user_id: row.get("user_id")?,
         username: row.get("username")?,
+        computer: row.get("computer")?,
         action: row.get::<String>("action")?.parse()?,
         entity: row.get::<String>("entity")?.parse()?,
         entity_id: row.get("entity_id")?,
@@ -2352,8 +2355,8 @@ impl Store for SqlStore {
 
     async fn list_audit(&self, filter: &AuditFilter) -> Result<Vec<AuditEntry>> {
         let sql = format!(
-            "SELECT id, occurred_at, user_id, username, action, entity, entity_id, asset_id,
-                    entity_label, reason, changes
+            "SELECT id, occurred_at, user_id, username, computer, action, entity, entity_id,
+                    asset_id, entity_label, reason, changes
              FROM audit_log
              WHERE (?1 IS NULL OR asset_id = ?1)
                AND (?2 IS NULL OR entity = ?2)

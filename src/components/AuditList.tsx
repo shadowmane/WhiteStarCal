@@ -68,7 +68,12 @@ export function AuditList({ entries, showSubject = true }: { entries: AuditEntry
                 <span className="font-medium">File {e.entity_label ? `"${e.entity_label}"` : ""}</span>
               )}
               <span className="text-muted">
-                by <span className="text-foreground">{e.username}</span> · {formatDateTime(e.occurred_at)}
+                by{" "}
+                <span className="text-foreground">
+                  {e.username}
+                  {e.computer && `@${e.computer}`}
+                </span>{" "}
+                · {formatDateTime(e.occurred_at)}
               </span>
             </div>
             {e.reason && (

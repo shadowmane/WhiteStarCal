@@ -120,8 +120,11 @@ All of these live in `whitestar-core` so every backend applies them identically.
   form input survives the lock.
 * **Reasons**: editing, archiving, or restoring an existing Instrument, System, service record, or
   file asks for a reason. It's recommended, not required, and stored with the audit entry when given.
-* **Audit trail**: every write inserts an `audit_log` row in the same transaction: user, time, action,
-  subject, reason, and a field-by-field list of old and new values built by `whitestar_core::audit`.
+* **Audit trail**: every write inserts an `audit_log` row in the same transaction: user, computer, time,
+  action, subject, reason, and a field-by-field list of old and new values built by `whitestar_core::audit`.
+  The computer is the name of the one the app runs on (`COMPUTERNAME` on Windows, the host name on Linux),
+  or, if it has none, the IP address it reaches the database server from; the log shows it as
+  `username@computer`. Entries from before schema version 23 have none.
   Sign-ins (including failures), sign-outs, password changes, resets and reset requests, and settings changes are
   logged too. In SQLite, triggers reject any `UPDATE` or `DELETE` on the table. Each item's page shows
   its own history; admins see the full log.
@@ -164,7 +167,7 @@ which may repeat), `TRUE`/`FALSE`, `LOWER()` for case-insensitive comparison, an
 
 | Backend | Driver | Schema | Windows login |
 |---|---|---|---|
-| SQLite | sqlx | `migrations/sqlite` (versions 1 to 22) | n/a (a file) |
+| SQLite | sqlx | `migrations/sqlite` (versions 1 to 23) | n/a (a file) |
 | PostgreSQL 12+ | sqlx | `migrations/postgres` (5 onward) | No. Use a database account; a blank password falls back to the user's `pgpass.conf`. |
 | MySQL 8 / MariaDB 10.5+ | sqlx | `migrations/mysql` (5 onward) | No. Use a database account. |
 | SQL Server 2016+ / Azure SQL | tiberius | `migrations/mssql` (5 onward), run by White Star Calibration's own migrator | **Yes** (SSPI: each person's own Windows account, no stored password) |

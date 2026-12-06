@@ -274,6 +274,7 @@ pub(crate) const TABLES: &[TableSpec] = &[
             ("entity_label", Text),
             ("reason", Text),
             ("changes", Text),
+            ("computer", Text),
         ],
     },
     TableSpec {

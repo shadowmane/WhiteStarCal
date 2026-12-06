@@ -221,7 +221,7 @@ async fn fresh_database_is_migrated_and_seeded() {
     let h = harness().await;
     let info = h.store.info().await.unwrap();
     assert_eq!(info.backend, expected_backend());
-    assert_eq!(info.schema_version, 22);
+    assert_eq!(info.schema_version, 23);
     assert_eq!(info.asset_count, 0);
 
     let statuses = h
@@ -1899,6 +1899,16 @@ async fn sign_ins_are_audited() {
         })
         .await
         .unwrap();
+    // Every entry says which computer it came from, failed sign-ins included.
+    let here = whitestar_store::this_computer();
+    assert!(here.is_some(), "this computer has a name or an address");
+    assert!(
+        s.list_audit(&AuditFilter::default())
+            .await
+            .unwrap()
+            .iter()
+            .all(|e| e.computer == here)
+    );
     let summary: Vec<_> = entries
         .iter()
         .map(|e| (e.action, e.username.as_str(), e.user_id))
