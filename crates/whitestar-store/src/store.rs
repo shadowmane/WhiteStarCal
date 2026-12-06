@@ -56,8 +56,29 @@ impl SqlStore {
         let mut config = config.clone();
         config.normalize()?;
         let store = Self::connect(&config, true).await?;
+        // A new server database: make sure the account can set it up before starting,
+        // rather than failing partway (MySQL and MariaDB can't undo a half-made schema).
+        if store.dialect() != Dialect::Sqlite
+            && store.schema_version().await.is_none()
+            && let Some(problem) = crate::access::setup_problem(&store.pool)
+                .await
+                .ok()
+                .flatten()
+        {
+            store.pool.close().await;
+            return Err(Error::Config(problem.sentence()));
+        }
         store.migrate().await?;
         Ok(store)
+    }
+
+    /// The schema version, or `None` if White Star Calibration hasn't been set up here
+    /// (or the account can't read it).
+    async fn schema_version(&self) -> Option<i64> {
+        let mut conn = self.pool.acquire().await.ok()?;
+        conn.scalar(&self.schema_version_sql(), params![])
+            .await
+            .ok()
     }
 
     /// Connects without touching the schema.
@@ -186,11 +207,20 @@ impl SqlStore {
                     .ok(),
                 None => None,
             };
+            drop(conn);
+            let permission_problem = match schema_version {
+                Some(_) => None,
+                None => crate::access::setup_problem(&store.pool)
+                    .await
+                    .ok()
+                    .flatten(),
+            };
             Ok::<_, Error>(ConnectionCheck {
                 server_version,
                 schema_version,
                 user_count,
                 exists: true,
+                permission_problem,
             })
         }
         .await;

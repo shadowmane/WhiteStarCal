@@ -34,7 +34,7 @@ describe("blankDatabase", () => {
 
 describe("describeCheck", () => {
   const pg = blankDatabase("postgres");
-  const check = { server_version: "PostgreSQL 17.2", schema_version: 5, user_count: 3, exists: true };
+  const check = { server_version: "PostgreSQL 17.2", schema_version: 5, user_count: 3, exists: true, permission_problem: null };
 
   it("explains a new SQLite file", () => {
     expect(describeCheck({ backend: "sqlite", path: "x.db" }, { ...check, exists: false })).toMatch(/doesn't exist yet/);

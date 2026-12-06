@@ -15,11 +15,13 @@ use sqlx::postgres::{PgConnectOptions, PgPoolOptions, PgSslMode};
 use ts_rs::TS;
 use whitestar_core::{Error, Result, Store};
 
+mod access;
 mod copy;
 mod sql;
 pub mod store;
 mod transfer;
 
+pub use access::PermissionProblem;
 pub use copy::copy_database;
 
 const POOL_SIZE: u32 = 5;
@@ -262,6 +264,9 @@ pub struct ConnectionCheck {
     pub user_count: Option<i64>,
     /// For SQLite: whether the file exists yet.
     pub exists: bool,
+    /// On a server database White Star Calibration hasn't been set up in: what the account
+    /// is missing to set it up, if anything. Saving or copying there would fail.
+    pub permission_problem: Option<PermissionProblem>,
 }
 
 /// Connects without creating or upgrading anything and reports what is there.
@@ -284,6 +289,7 @@ pub async fn check_connection(config: &DatabaseConfig) -> Result<ConnectionCheck
             schema_version: None,
             user_count: None,
             exists: false,
+            permission_problem: None,
         });
     }
     store::SqlStore::check(&config).await

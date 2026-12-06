@@ -188,9 +188,21 @@ a database server is better for more.
 
 ### Preparing a server
 
-Create an empty database (for example `whitestarcal`) and an account that can create tables, indexes,
-and triggers in it; White Star Calibration creates its tables on first connect. On MySQL with binary logging on,
-creating the audit triggers may need `log_bin_trust_function_creators = 1` or extra privileges.
+Create an empty database (for example `whitestarcal`) and an account with these permissions in it;
+White Star Calibration creates its tables on first connect, and the account then owns them:
+
+| Server | Permissions |
+|---|---|
+| MySQL / MariaDB | `SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, INDEX, REFERENCES, TRIGGER` on the database (`GRANT ... ON whitestarcal.* TO ...`). Server-wide privileges aren't needed. With binary logging on, creating the audit triggers also needs `SUPER` or the server setting `log_bin_trust_function_creators = 1`. |
+| PostgreSQL | `USAGE` and `CREATE` on the schema (usually `public`; PostgreSQL 15 and later no longer grant `CREATE` there to everyone), or ownership of the database. |
+| SQL Server | `CREATE TABLE` on the database and `ALTER, SELECT, INSERT, UPDATE, DELETE, REFERENCES` on the schema (usually `dbo`), or membership in `db_owner`. |
+
+Before setting up a new database (Save and connect, Copy data, or startup), the app checks that the
+account has these and, if not, names what's missing and shows the statement that grants it, so
+nothing is half made. The connection test reports the same. The check (`whitestar-store/src/access.rs`)
+asks PostgreSQL and SQL Server directly (`has_schema_privilege`, `HAS_PERMS_BY_NAME`); MySQL and
+MariaDB have no such function, so it runs each statement against a table that doesn't exist: the
+server checks the permission first, so the error says either "command denied" or "doesn't exist".
 SQL Server's database collation should be case-insensitive (the default). The connection can be
 encrypted; "Always, with a trusted certificate" requires a certificate this computer trusts.
 

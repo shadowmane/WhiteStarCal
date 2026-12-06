@@ -2,7 +2,7 @@
 
 import { Alert, Button, Modal, toast } from "@heroui/react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import { CheckCircle2, FolderOpen } from "lucide-react";
+import { CheckCircle2, Copy, FolderOpen } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { ConnectionChoice } from "../bindings/ConnectionChoice";
 import type { CopyReport } from "../bindings/CopyReport";
@@ -37,6 +37,44 @@ function Notice({ status, title, children }: { status: "success" | "danger" | "w
         {children && <Alert.Description className="[overflow-wrap:anywhere]">{children}</Alert.Description>}
       </Alert.Content>
     </Alert>
+  );
+}
+
+/** What a connection test or a save found, as shown under the fields. */
+type Result = { status: "success" | "warning" | "danger"; title: string; text: string; fix?: string | null };
+
+function ResultNotice({ result }: { result: Result }) {
+  return (
+    <Notice status={result.status} title={result.title}>
+      {result.text}
+      {result.fix && <FixStatement sql={result.fix} />}
+    </Notice>
+  );
+}
+
+/** SQL for a database administrator to run, with a button to copy it. */
+function FixStatement({ sql }: { sql: string }) {
+  return (
+    <span className="mt-2 flex flex-col gap-1.5">
+      <span>A database administrator can fix it with:</span>
+      <code className="block whitespace-pre-wrap rounded-md bg-default px-2 py-1.5 font-mono text-xs text-foreground select-all">
+        {sql}
+      </code>
+      <span>
+        <Button
+          size="sm"
+          variant="tertiary"
+          onPress={() =>
+            void navigator.clipboard.writeText(sql).then(
+              () => toast.success("Copied"),
+              () => toast.danger("Couldn't copy. Select the text and copy it instead."),
+            )
+          }
+        >
+          <Copy className="size-3.5" /> Copy
+        </Button>
+      </span>
+    </span>
   );
 }
 
@@ -251,7 +289,7 @@ export function ConnectionDialog({
   const [preview, setPreview] = useState<SharedFilePreview>();
   const [editShared, setEditShared] = useState(false);
   const [errors, setErrors] = useState<FieldErrors>({});
-  const [result, setResult] = useState<{ ok: boolean; text: string }>();
+  const [result, setResult] = useState<Result>();
   const [busy, setBusy] = useState<"load" | "test" | "save" | null>(null);
   const [problem, setProblem] = useState<string>();
 
@@ -293,7 +331,7 @@ export function ConnectionDialog({
   function fail(e: unknown) {
     const fields = fieldErrors(e);
     setErrors(fields);
-    if (Object.keys(fields).length === 0) setResult({ ok: false, text: message(e) });
+    if (Object.keys(fields).length === 0) setResult({ status: "danger", title: "Couldn't connect", text: message(e) });
   }
 
   async function loadShared(path = sharedPath) {
@@ -332,7 +370,17 @@ export function ConnectionDialog({
     try {
       const check = await api.testConnection(choice());
       const tested = mode === "shared" && !editShared && preview ? preview.database : database;
-      setResult({ ok: true, text: describeCheck(tested, check) });
+      const problem = check.permission_problem;
+      setResult(
+        problem
+          ? {
+              status: "warning",
+              title: "Connected, but this account can't set White Star Calibration up there",
+              text: problem.message,
+              fix: problem.fix,
+            }
+          : { status: "success", title: "Connection works", text: describeCheck(tested, check) },
+      );
     } catch (e) {
       fail(e);
     } finally {
@@ -457,16 +505,7 @@ export function ConnectionDialog({
                   <DatabaseFields value={database} onChange={change} errors={errors} hasSavedPassword={hasSavedPassword} />
                 )}
 
-                {result &&
-                  (result.ok ? (
-                    <Notice status="success" title="Connection works">
-                      {result.text}
-                    </Notice>
-                  ) : (
-                    <Notice status="danger" title="Couldn't connect">
-                      {result.text}
-                    </Notice>
-                  ))}
+                {result && <ResultNotice result={result} />}
 
                 <p className="text-xs text-muted">
                   Saving connects to the database (setting White Star Calibration up in it if it's new), then signs you out so you
@@ -521,7 +560,7 @@ export function CopyDatabaseDialog({
 }) {
   const [target, setTarget] = useState<DatabaseConfig>(blankDatabase("postgres"));
   const [errors, setErrors] = useState<FieldErrors>({});
-  const [result, setResult] = useState<{ ok: boolean; text: string }>();
+  const [result, setResult] = useState<Result>();
   const [report, setReport] = useState<CopyReport>();
   const [busy, setBusy] = useState<"test" | "copy" | "switch" | null>(null);
 
@@ -536,7 +575,7 @@ export function CopyDatabaseDialog({
   function fail(e: unknown) {
     const fields = fieldErrors(e);
     setErrors(fields);
-    if (Object.keys(fields).length === 0) setResult({ ok: false, text: message(e) });
+    if (Object.keys(fields).length === 0) setResult({ status: "danger", title: "Can't copy there", text: message(e) });
   }
 
   async function test() {
@@ -544,13 +583,22 @@ export function CopyDatabaseDialog({
     setResult(undefined);
     try {
       const check = await api.testConnection({ source: "local", database: target });
-      const inUse = (check.user_count ?? 0) > 0;
-      setResult({
-        ok: !inUse,
-        text: inUse
-          ? "This database already has White Star Calibration data. Copy into a new, empty database instead."
-          : describeCheck(target, check).replace("when you save", "when you copy"),
-      });
+      const problem = check.permission_problem;
+      if ((check.user_count ?? 0) > 0) {
+        setResult({
+          status: "danger",
+          title: "Can't copy there",
+          text: "This database already has White Star Calibration data. Copy into a new, empty database instead.",
+        });
+      } else if (problem) {
+        setResult({ status: "danger", title: "Can't copy there", text: problem.message, fix: problem.fix });
+      } else {
+        setResult({
+          status: "success",
+          title: "Ready to copy",
+          text: describeCheck(target, check).replace("when you save", "when you copy"),
+        });
+      }
     } catch (e) {
       fail(e);
     } finally {
@@ -578,7 +626,7 @@ export function CopyDatabaseDialog({
       onOpenChange(false);
       onSwitched();
     } catch (e) {
-      setResult({ ok: false, text: message(e) });
+      setResult({ status: "danger", title: "Couldn't switch", text: message(e) });
     } finally {
       setBusy(null);
     }
@@ -628,7 +676,7 @@ export function CopyDatabaseDialog({
                     This computer still uses the original database. Switch now, or later from Database connection.
                     Other computers need to be switched too; a shared settings file does that for everyone at once.
                   </p>
-                  {result && !result.ok && <Notice status="danger" title="Couldn't switch">{result.text}</Notice>}
+                  {result && result.status !== "success" && <ResultNotice result={result} />}
                 </div>
               ) : (
                 <form
@@ -647,16 +695,7 @@ export function CopyDatabaseDialog({
                     Attached files stay in the attachments folder.
                   </p>
                   <DatabaseFields value={target} onChange={(t) => (setTarget(t), setErrors({}), setResult(undefined))} errors={errors} />
-                  {result &&
-                    (result.ok ? (
-                      <Notice status="success" title="Ready to copy">
-                        {result.text}
-                      </Notice>
-                    ) : (
-                      <Notice status="danger" title="Can't copy there">
-                        {result.text}
-                      </Notice>
-                    ))}
+                  {result && <ResultNotice result={result} />}
                 </form>
               )}
             </Modal.Body>

@@ -15,7 +15,7 @@ use whitestar_core::auth::{NewUser, PasswordPolicy, UserUpdate, verify_password}
 use whitestar_core::certificate::*;
 use whitestar_core::model::*;
 use whitestar_core::{Error, Store};
-use whitestar_store::DatabaseConfig;
+use whitestar_store::{DatabaseConfig, ServerAuth};
 
 struct Harness {
     store: Arc<dyn Store>,
@@ -3904,4 +3904,127 @@ async fn certificates_are_numbered_logged_and_keep_their_template() {
     let audit = s.list_audit(&AuditFilter::default()).await.unwrap();
     assert!(audit.iter().any(|e| e.entity == AuditEntity::Certificate
         && e.entity_label.as_deref() == Some(first.summary.certificate_number.as_str())));
+}
+
+/// An account on the test server that can sign in to `database` but not set it up
+/// (on MySQL it may read, since signing in to a database needs some permission on
+/// it), and the statement that removes it again.
+async fn limited_account(database: &DatabaseConfig) -> (DatabaseConfig, String) {
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    let user = format!(
+        "wsc_limited_{}_{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    );
+    let password = "Limited-Pass-2026!";
+    let (create, cleanup) = match database {
+        DatabaseConfig::Mysql(_) => (
+            format!(
+                "CREATE USER '{user}'@'%' IDENTIFIED BY '{password}';                  GRANT SELECT ON `{}`.* TO '{user}'@'%';",
+                database.server().unwrap().database
+            ),
+            format!("DROP USER '{user}'@'%'"),
+        ),
+        DatabaseConfig::Postgres(_) => (
+            format!("CREATE ROLE {user} LOGIN PASSWORD '{password}'"),
+            format!("DROP OWNED BY {user}; DROP ROLE {user}"),
+        ),
+        DatabaseConfig::SqlServer(_) => (
+            format!(
+                "CREATE LOGIN [{user}] WITH PASSWORD = '{password}', CHECK_POLICY = OFF; \
+                 CREATE USER [{user}] FOR LOGIN [{user}];"
+            ),
+            format!("DROP USER [{user}]; DROP LOGIN [{user}];"),
+        ),
+        DatabaseConfig::Sqlite { .. } => unreachable!("SQLite has no accounts"),
+    };
+    whitestar_store::testing::execute_raw(database, &create)
+        .await
+        .expect("create the limited account");
+    let mut limited = database.clone();
+    limited.server_mut().unwrap().auth = ServerAuth::Password {
+        username: user,
+        password: Some(password.into()),
+    };
+    (limited, cleanup)
+}
+
+#[tokio::test]
+async fn setting_up_needs_permissions_that_are_checked_first() {
+    if server_admin().is_none() {
+        return; // SQLite files have no accounts.
+    }
+    let (config, _dir) = empty_database().await;
+    let check = whitestar_store::check_connection(&config).await.unwrap();
+    assert_eq!(check.schema_version, None);
+    // The test server's admin account may do anything.
+    assert_eq!(check.permission_problem, None);
+
+    // An account that may sign in but do nothing in the database.
+    let (limited, cleanup) = limited_account(&config).await;
+    let check = whitestar_store::check_connection(&limited).await.unwrap();
+    assert_eq!(check.schema_version, None);
+    let problem = check
+        .permission_problem
+        .expect("the missing permissions are reported");
+    let expected: &[&str] = match &config {
+        DatabaseConfig::Mysql(_) => &["INSERT", "UPDATE", "DELETE", "CREATE", "ALTER", "INDEX"],
+        DatabaseConfig::Postgres(_) => &["CREATE"],
+        _ => &["CREATE TABLE", "ALTER", "SELECT", "INSERT"],
+    };
+    for p in expected {
+        assert!(
+            problem.missing.iter().any(|m| m == p),
+            "{p} should be missing: {problem:?}"
+        );
+    }
+    if matches!(config, DatabaseConfig::Mysql(_)) {
+        // TRIGGER, or SUPER when binary logging is on and the server checks that first.
+        assert!(
+            problem
+                .missing
+                .iter()
+                .any(|m| m == "TRIGGER" || m == "SUPER"),
+            "{problem:?}"
+        );
+    }
+    let fix = problem.fix.clone().expect("a statement that grants them");
+
+    // Setting up refuses before creating anything, and says how to fix it.
+    match whitestar_store::open(&limited).await {
+        Err(Error::Config(message)) => {
+            assert!(message.contains(&problem.message), "{message}");
+            assert!(message.contains(fix.lines().next().unwrap()), "{message}");
+        }
+        other => panic!("expected a permission error, got {:?}", other.err()),
+    }
+    let untouched = whitestar_store::check_connection(&config).await.unwrap();
+    assert_eq!(untouched.schema_version, None);
+
+    // Granting what it suggests is enough to set up and copy everything in. On MySQL
+    // with binary logging, the trigger setting shows up once TRIGGER is granted.
+    let mut fix = Some(fix);
+    for _ in 0..2 {
+        let Some(sql) = fix.take() else { break };
+        whitestar_store::testing::execute_raw(&config, &sql)
+            .await
+            .unwrap_or_else(|e| panic!("granting with {sql}: {e}"));
+        fix = whitestar_store::check_connection(&limited)
+            .await
+            .unwrap()
+            .permission_problem
+            .map(|p| p.fix.expect("a statement that grants it"));
+    }
+    assert_eq!(fix, None, "nothing should be missing after granting");
+
+    let dir = tempfile::tempdir().unwrap();
+    let source = whitestar_store::open(&sqlite_in(&dir, "source.db"))
+        .await
+        .unwrap();
+    setup_admin(source.as_ref()).await;
+    populate(source.as_ref()).await;
+    drop(copy_and_verify(source.as_ref(), &limited).await);
+
+    // Best effort: the server's test databases are thrown away with the container.
+    let _ = whitestar_store::testing::execute_raw(&config, &cleanup).await;
 }
