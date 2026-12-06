@@ -13,7 +13,8 @@ use whitestar_core::audit::{
     lookup_snapshot, user_snapshot,
 };
 use whitestar_core::auth::{
-    ActiveSession, NewUser, PasswordPolicy, User, UserCredentials, UserUpdate, hash_password,
+    ActiveSession, NewUser, PasswordPolicy, SESSION_ACTIVE_WITHIN_SECS, SessionEnded, User,
+    UserCredentials, UserSession, UserUpdate, hash_password,
 };
 use whitestar_core::certificate::{
     Certificate, CertificateDetails, CertificateFilter, CertificateKind, CertificateSigner,
@@ -1990,7 +1991,8 @@ impl Store for SqlStore {
         let mut tx = self.begin().await?;
         if let Some(session_id) = session_id {
             tx.execute(
-                "UPDATE users SET session_id = NULL, session_computer = NULL, session_started_at = NULL
+                "UPDATE users SET session_id = NULL, session_computer = NULL, session_started_at = NULL,
+                                  session_seen_at = NULL
                  WHERE id = ?1 AND session_id = ?2",
                 params![actor.user_id, session_id],
             )
@@ -2013,7 +2015,8 @@ impl Store for SqlStore {
             .conn()
             .await?
             .execute(
-                "UPDATE users SET session_id = ?2, session_computer = ?3, session_started_at = ?4
+                "UPDATE users SET session_id = ?2, session_computer = ?3, session_started_at = ?4,
+                                  session_seen_at = ?4, session_ended_by = NULL, session_ended_at = NULL
                  WHERE id = ?1",
                 params![user_id, &id, crate::computer::this_computer(), now()],
             )
@@ -2045,6 +2048,95 @@ impl Store for SqlStore {
             computer: row.get("session_computer")?,
             started_at: row
                 .get::<Option<DateTime<Utc>>>("session_started_at")?
+                .unwrap_or_else(now),
+        }))
+    }
+
+    async fn touch_session(&self, user_id: Id, session_id: &str) -> Result<()> {
+        self.conn()
+            .await?
+            .execute(
+                "UPDATE users SET session_seen_at = ?3 WHERE id = ?1 AND session_id = ?2",
+                params![user_id, session_id, now()],
+            )
+            .await?;
+        Ok(())
+    }
+
+    async fn list_sessions(&self) -> Result<Vec<UserSession>> {
+        let rows = self
+            .conn()
+            .await?
+            .fetch_all(
+                "SELECT id, session_computer, session_started_at, session_seen_at FROM users
+                 WHERE session_id IS NOT NULL AND is_active = TRUE ORDER BY id",
+                params![],
+            )
+            .await?;
+        let now = now();
+        rows.iter()
+            .map(|row| {
+                let started_at = row
+                    .get::<Option<DateTime<Utc>>>("session_started_at")?
+                    .unwrap_or(now);
+                let last_seen_at = row
+                    .get::<Option<DateTime<Utc>>>("session_seen_at")?
+                    .unwrap_or(started_at);
+                Ok(UserSession {
+                    user_id: row.get("id")?,
+                    computer: row.get("session_computer")?,
+                    started_at,
+                    last_seen_at,
+                    active: (now - last_seen_at).num_seconds() <= SESSION_ACTIVE_WITHIN_SECS,
+                })
+            })
+            .collect()
+    }
+
+    async fn sign_out_user(&self, ctx: &WriteContext, user_id: Id) -> Result<()> {
+        let mut tx = self.begin().await?;
+        let user = fetch_user(&mut tx, user_id).await?;
+        let ended = tx
+            .execute(
+                "UPDATE users SET session_id = NULL, session_computer = NULL, session_started_at = NULL,
+                                  session_seen_at = NULL, session_ended_by = ?2, session_ended_at = ?3
+                 WHERE id = ?1 AND session_id IS NOT NULL",
+                params![user_id, &ctx.actor.username, now()],
+            )
+            .await?;
+        if ended == 0 {
+            return Err(Error::Conflict(format!(
+                "{} isn't signed in anymore.",
+                user.display_name
+            )));
+        }
+        write_audit(
+            &mut tx,
+            NewAuditEntry::by(ctx, AuditAction::SignOut, AuditEntity::Session)
+                .subject(user.id, &user.username),
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    async fn session_ended(&self, user_id: Id) -> Result<Option<SessionEnded>> {
+        let row = self
+            .conn()
+            .await?
+            .fetch_optional(
+                "SELECT session_ended_by, session_ended_at FROM users WHERE id = ?1",
+                params![user_id],
+            )
+            .await?;
+        let Some(row) = row else { return Ok(None) };
+        let Some(by) = row.get::<Option<String>>("session_ended_by")? else {
+            return Ok(None);
+        };
+        Ok(Some(SessionEnded {
+            by,
+            at: row
+                .get::<Option<DateTime<Utc>>>("session_ended_at")?
                 .unwrap_or_else(now),
         }))
     }

@@ -16,7 +16,7 @@ use tauri_plugin_opener::OpenerExt;
 use ts_rs::TS;
 use whitestar_core::audit::{Actor, AuditEntry, AuditFilter, WriteContext};
 use whitestar_core::auth::{
-    NewUser, PasswordPolicy, User, UserUpdate, hash_password, verify_password,
+    NewUser, PasswordPolicy, User, UserSession, UserUpdate, hash_password, verify_password,
 };
 use whitestar_core::model::{
     AppSettings, Asset, AssetFilter, AssetInput, Attachment, AttachmentCategory, AttachmentFilter,
@@ -166,6 +166,7 @@ async fn check_session(
             elsewhere_message(&elsewhere),
         ));
     }
+    check_in(state, &store, user.id, &session_id).await;
     state.with_session(|slot| {
         if let Some(session) = slot {
             session.user = user.clone();
@@ -233,6 +234,7 @@ fn resume_session(state: &AppState, user: &User, session_id: String) {
             session_id,
             last_activity: Instant::now(),
             locked: false,
+            last_checked_in: Instant::now(),
         })
     });
 }
@@ -246,14 +248,24 @@ async fn signed_in_elsewhere(
     user: &User,
     session_id: &str,
 ) -> Option<SignedOutElsewhere> {
-    let current = match store.current_session(user.id).await {
-        Ok(Some(current)) if current.id != session_id => current,
+    let elsewhere = match store.current_session(user.id).await {
+        Ok(Some(current)) if current.id != session_id => SignedOutElsewhere {
+            username: user.username.clone(),
+            computer: current.computer,
+            by_administrator: None,
+            at: current.started_at,
+        },
+        // No session at all: an administrator ended it from the Users page.
+        Ok(None) => match store.session_ended(user.id).await {
+            Ok(Some(ended)) => SignedOutElsewhere {
+                username: user.username.clone(),
+                computer: None,
+                by_administrator: Some(ended.by),
+                at: ended.at,
+            },
+            _ => return None,
+        },
         _ => return None,
-    };
-    let elsewhere = SignedOutElsewhere {
-        username: user.username.clone(),
-        computer: current.computer,
-        at: current.started_at,
     };
     // Only the check that actually ends this session audits it (several can race).
     let ended = state.with_session(|slot| {
@@ -265,6 +277,10 @@ async fn signed_in_elsewhere(
     });
     if ended {
         state.set_signed_out_elsewhere(Some(elsewhere.clone()));
+        if elsewhere.by_administrator.is_some() {
+            // The administrator's sign-out is already in the audit log.
+            return Some(elsewhere);
+        }
         let reason = match &elsewhere.computer {
             Some(computer) => format!("Signed in on {computer}"),
             None => "Signed in on another computer".to_string(),
@@ -276,7 +292,26 @@ async fn signed_in_elsewhere(
     Some(elsewhere)
 }
 
+/// Tells the database this computer's session is still in use, at most once a minute,
+/// so the Users page can tell open apps from ones that closed without signing out.
+async fn check_in(state: &AppState, store: &Arc<dyn Store>, user_id: Id, session_id: &str) {
+    const EVERY: std::time::Duration = std::time::Duration::from_secs(60);
+    let due = state.with_session(|slot| match slot {
+        Some(s) if s.session_id == session_id && s.last_checked_in.elapsed() >= EVERY => {
+            s.last_checked_in = Instant::now();
+            true
+        }
+        _ => false,
+    });
+    if due {
+        let _ = store.touch_session(user_id, session_id).await;
+    }
+}
+
 fn elsewhere_message(elsewhere: &SignedOutElsewhere) -> String {
+    if let Some(admin) = &elsewhere.by_administrator {
+        return format!("An administrator ({admin}) signed you out.");
+    }
     match &elsewhere.computer {
         Some(computer) => format!(
             "You were signed out because {} signed in on {computer}.",
@@ -393,11 +428,13 @@ pub async fn auth_status(state: State<'_, AppState>) -> CmdResult<AuthStatus> {
     });
     // The UI asks every few seconds, so a takeover shows up even on an idle or locked
     // screen.
-    if let (Some(u), Some(id)) = (&user, &session_id)
-        && signed_in_elsewhere(&state, &store, u, id).await.is_some()
-    {
-        user = None;
-        locked = false;
+    if let (Some(u), Some(id)) = (&user, &session_id) {
+        if signed_in_elsewhere(&state, &store, u, id).await.is_some() {
+            user = None;
+            locked = false;
+        } else {
+            check_in(&state, &store, u.id, id).await;
+        }
     }
     Ok(AuthStatus {
         connected: true,
@@ -558,6 +595,49 @@ pub async fn change_password(
 // ---------------------------------------------------------------------------
 // Users and settings (admin)
 // ---------------------------------------------------------------------------
+
+/// Who is signed in where. The Users page asks in the background: not activity.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn list_sessions(state: State<'_, AppState>) -> CmdResult<Vec<UserSession>> {
+    let (store, _) = require_passive(&state, Need::Admin).await?;
+    Ok(store.list_sessions().await?)
+}
+
+/// Signs another account out wherever it's signed in. Its computer goes back to the
+/// sign-in screen, saying who signed it out, within a few seconds.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn sign_out_user(state: State<'_, AppState>, id: Id) -> CmdResult<()> {
+    let (store, me) = require(&state, Need::Admin).await?;
+    if id == me.id {
+        return Err(Error::validation("", "To sign yourself out, use Sign out.").into());
+    }
+    store
+        .sign_out_user(&ctx(&me, Some("Signed out by an administrator".into())), id)
+        .await?;
+    Ok(())
+}
+
+/// Signs out when the app closes, so the Users page doesn't show it as signed in. Gives
+/// up after a few seconds if the database doesn't answer.
+pub fn sign_out_on_exit(state: &AppState) {
+    tauri::async_runtime::block_on(sign_out_on_close(state));
+}
+
+async fn sign_out_on_close(state: &AppState) {
+    let Some(session) = state.with_session(|slot| slot.take()) else {
+        return;
+    };
+    let Ok(store) = state.store() else { return };
+    let _ = tokio::time::timeout(
+        std::time::Duration::from_secs(3),
+        store.record_sign_out(
+            &actor(&session.user),
+            Some(&session.session_id),
+            Some("Closed White Star Calibration"),
+        ),
+    )
+    .await;
+}
 
 #[tauri::command(rename_all = "snake_case")]
 pub async fn list_users(state: State<'_, AppState>) -> CmdResult<Vec<User>> {
@@ -1638,6 +1718,45 @@ mod tests {
             .record_sign_out(&actor(&admin), Some(&second), None)
             .await
             .unwrap();
+        assert_eq!(store.current_session(admin.id).await.unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn an_administrator_can_sign_another_account_out() {
+        let (admin_state, dir, admin, viewer) = state_with_users().await;
+        let store = admin_state.store().unwrap();
+        start_session(&admin_state, &store, &admin).await.unwrap();
+        let viewer_state = AppState::new(
+            dir.path().join("viewer.json"),
+            "test".into(),
+            Ok(store.clone()),
+        );
+        start_session(&viewer_state, &store, &viewer).await.unwrap();
+
+        let sessions = store.list_sessions().await.unwrap();
+        assert_eq!(sessions.len(), 2);
+        assert!(sessions.iter().all(|s| s.active));
+
+        store
+            .sign_out_user(
+                &ctx(&admin, Some("Signed out by an administrator".into())),
+                viewer.id,
+            )
+            .await
+            .unwrap();
+        let err = require(&viewer_state, Need::SignedIn)
+            .await
+            .err()
+            .expect("signed out");
+        assert_eq!(err.kind, ErrorKind::Unauthenticated);
+        assert_eq!(err.message, "An administrator (admin) signed you out.");
+        let notice = viewer_state.signed_out_elsewhere().unwrap();
+        assert_eq!(notice.by_administrator.as_deref(), Some("admin"));
+        assert!(require(&admin_state, Need::Admin).await.is_ok());
+
+        // Closing the app signs out too.
+        sign_out_on_close(&admin_state).await;
+        assert!(admin_state.with_session(|s| s.is_none()));
         assert_eq!(store.current_session(admin.id).await.unwrap(), None);
     }
 }

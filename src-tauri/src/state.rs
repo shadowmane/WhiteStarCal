@@ -63,17 +63,22 @@ pub struct Session {
     pub session_id: String,
     pub last_activity: Instant,
     pub locked: bool,
+    /// When this computer last told the database it's still here (for the Users page).
+    pub last_checked_in: Instant,
 }
 
-/// Why this computer was signed out: the account signed in on another computer. Shown
-/// on the sign-in screen until someone signs in here again.
+/// Why this computer was signed out: the account signed in on another computer, or an
+/// administrator signed it out. Shown on the sign-in screen until someone signs in here
+/// again.
 #[derive(Debug, Clone, Serialize, TS)]
 #[ts(export)]
 pub struct SignedOutElsewhere {
     pub username: String,
     /// The other computer's name or IP address, if known.
     pub computer: Option<String>,
-    /// When the account signed in there.
+    /// The administrator who signed the account out from the Users page, when that's why.
+    pub by_administrator: Option<String>,
+    /// When the account signed in elsewhere, or was signed out.
     pub at: DateTime<Utc>,
 }
 

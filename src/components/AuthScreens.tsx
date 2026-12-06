@@ -251,9 +251,18 @@ function SignedOutNotice({ elsewhere }: { elsewhere: SignedOutElsewhere }) {
       <Alert.Content>
         <Alert.Title>You were signed out</Alert.Title>
         <Alert.Description>
-          {elsewhere.username} signed in on {elsewhere.computer ?? "another computer"} at{" "}
-          {formatDateTime(elsewhere.at)}. An account can be signed in on one computer at a time; signing in here
-          signs it out there.
+          {elsewhere.by_administrator ? (
+            <>
+              An administrator ({elsewhere.by_administrator}) signed {elsewhere.username} out at{" "}
+              {formatDateTime(elsewhere.at)}.
+            </>
+          ) : (
+            <>
+              {elsewhere.username} signed in on {elsewhere.computer ?? "another computer"} at{" "}
+              {formatDateTime(elsewhere.at)}. An account can be signed in on one computer at a time; signing in
+              here signs it out there.
+            </>
+          )}
         </Alert.Description>
       </Alert.Content>
     </Alert>

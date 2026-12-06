@@ -4,6 +4,7 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import type { AppInfo } from "../bindings/AppInfo";
 import type { AppSettings } from "../bindings/AppSettings";
+import type { UserSession } from "../bindings/UserSession";
 import type { Asset } from "../bindings/Asset";
 import type { AssetFilter } from "../bindings/AssetFilter";
 import type { AssetInput } from "../bindings/AssetInput";
@@ -111,6 +112,10 @@ export const api = {
   createUser: (input: NewUser) => call<User>("create_user", { input }),
   updateUser: (id: number, expectedVersion: number, input: UserUpdate) =>
     call<User>("update_user", { id, expected_version: expectedVersion, input }),
+  /** Who is signed in where. Checked in the background: not activity. */
+  listSessions: () => call<UserSession[]>("list_sessions"),
+  /** Signs another account out wherever it's signed in. */
+  signOutUser: (id: number) => call<void>("sign_out_user", { id }),
   resetPassword: (id: number, newPassword: string, mustChange: boolean) =>
     call<User>("reset_password", { id, new_password: newPassword, must_change: mustChange }),
   /** Accounts waiting for a password reset. Checked in the background: not activity. */

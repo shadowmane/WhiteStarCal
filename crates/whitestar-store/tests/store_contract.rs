@@ -221,7 +221,7 @@ async fn fresh_database_is_migrated_and_seeded() {
     let h = harness().await;
     let info = h.store.info().await.unwrap();
     assert_eq!(info.backend, expected_backend());
-    assert_eq!(info.schema_version, 24);
+    assert_eq!(info.schema_version, 25);
     assert_eq!(info.asset_count, 0);
 
     let statuses = h
@@ -4088,4 +4088,65 @@ async fn an_account_is_signed_in_on_one_computer_at_a_time() {
         s.begin_session(999).await,
         Err(Error::NotFound { .. })
     ));
+}
+
+#[tokio::test]
+async fn administrators_see_and_end_sessions() {
+    let h = harness().await;
+    let s = h.store.as_ref();
+    let viewer = s
+        .create_user(&ctx(), new_user("viewer", Role::Viewer))
+        .await
+        .unwrap();
+    assert!(s.list_sessions().await.unwrap().is_empty());
+
+    let session = s.begin_session(viewer.id).await.unwrap();
+    s.touch_session(viewer.id, &session).await.unwrap();
+    let listed = s.list_sessions().await.unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].user_id, viewer.id);
+    assert_eq!(listed[0].computer, whitestar_store::this_computer());
+    assert!(listed[0].active);
+    assert!(listed[0].last_seen_at >= listed[0].started_at);
+
+    // An administrator signs the account out: the session ends and says who did it.
+    let by_admin = WriteContext::new(ctx().actor, Some("Signed out by an administrator".into()));
+    s.sign_out_user(&by_admin, viewer.id).await.unwrap();
+    assert_eq!(s.current_session(viewer.id).await.unwrap(), None);
+    assert!(s.list_sessions().await.unwrap().is_empty());
+    let ended = s
+        .session_ended(viewer.id)
+        .await
+        .unwrap()
+        .expect("who ended it");
+    assert_eq!(ended.by, "admin");
+    // Touching an ended session doesn't bring it back.
+    s.touch_session(viewer.id, &session).await.unwrap();
+    assert_eq!(s.current_session(viewer.id).await.unwrap(), None);
+
+    let entry = s
+        .list_audit(&AuditFilter {
+            entity: Some(AuditEntity::Session),
+            ..Default::default()
+        })
+        .await
+        .unwrap()
+        .remove(0);
+    assert_eq!(entry.action, AuditAction::SignOut);
+    assert_eq!(entry.username, "admin");
+    assert_eq!(entry.entity_label.as_deref(), Some("viewer"));
+    assert_eq!(
+        entry.reason.as_deref(),
+        Some("Signed out by an administrator")
+    );
+
+    // Nothing left to end.
+    assert!(matches!(
+        s.sign_out_user(&by_admin, viewer.id).await,
+        Err(Error::Conflict(_))
+    ));
+    // Signing in again starts afresh.
+    s.begin_session(viewer.id).await.unwrap();
+    assert_eq!(s.session_ended(viewer.id).await.unwrap(), None);
+    assert_eq!(s.list_sessions().await.unwrap().len(), 1);
 }

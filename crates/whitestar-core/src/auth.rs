@@ -142,6 +142,33 @@ pub struct ActiveSession {
     pub started_at: DateTime<Utc>,
 }
 
+/// A session counts as active when its computer checked in within this many seconds. An
+/// open app checks in about once a minute, even when idle or locked.
+pub const SESSION_ACTIVE_WITHIN_SECS: i64 = 180;
+
+/// Who is signed in where, for the Users page.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+pub struct UserSession {
+    pub user_id: Id,
+    /// The computer's name, or its IP address when it has no name.
+    pub computer: Option<String>,
+    pub started_at: DateTime<Utc>,
+    /// When the computer last checked in.
+    pub last_seen_at: DateTime<Utc>,
+    /// Checked in recently. If not, the app was closed without signing out (it crashed or
+    /// the computer lost power), or the computer is asleep or offline.
+    pub active: bool,
+}
+
+/// An administrator ended the account's session from the Users page.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionEnded {
+    /// The administrator's username.
+    pub by: String,
+    pub at: DateTime<Utc>,
+}
+
 /// A user account, without its password hash.
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[ts(export)]

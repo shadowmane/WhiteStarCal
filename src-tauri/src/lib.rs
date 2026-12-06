@@ -46,6 +46,8 @@ pub fn run() {
             commands::create_user,
             commands::update_user,
             commands::reset_password,
+            commands::list_sessions,
+            commands::sign_out_user,
             commands::password_reset_requests,
             commands::get_settings,
             commands::update_settings,
@@ -110,6 +112,11 @@ pub fn run() {
             certificates::set_user_signature,
             certificates::save_certificate_pdf,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running White Star Calibration");
+        .build(tauri::generate_context!())
+        .expect("error while starting White Star Calibration")
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                commands::sign_out_on_exit(&app.state::<state::AppState>());
+            }
+        });
 }

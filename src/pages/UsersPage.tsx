@@ -1,9 +1,10 @@
 import { Alert, Button, Chip, Modal, Table, toast } from "@heroui/react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import { ImagePlus, KeyRound, Plus, Trash2, Users } from "lucide-react";
+import { ImagePlus, KeyRound, LogOut, Plus, Trash2, Users } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { Role } from "../bindings/Role";
 import type { User } from "../bindings/User";
+import type { UserSession } from "../bindings/UserSession";
 import { EmptyNote, ErrorAlert, Loading, PageHeader, StatusChip } from "../components/common";
 import { SelectInput, SwitchInput, TextInput } from "../components/fields";
 import { ApiError, api } from "../lib/api";
@@ -427,12 +428,124 @@ function ResetPasswordDialog({
   );
 }
 
+/** How often the page refreshes who is signed in. */
+const SESSIONS_EVERY_MS = 30_000;
+
+/** Who is signed in where, refreshed while the page is open. */
+function useSessions(enabled: boolean) {
+  const [sessions, setSessions] = useState<Map<number, UserSession>>(new Map());
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    if (!enabled) return;
+    let live = true;
+    const load = () =>
+      api.listSessions().then(
+        (list) => live && setSessions(new Map(list.map((s) => [s.user_id, s]))),
+        () => undefined,
+      );
+    void load();
+    const timer = window.setInterval(load, SESSIONS_EVERY_MS);
+    return () => {
+      live = false;
+      window.clearInterval(timer);
+    };
+  }, [enabled, tick]);
+  return { sessions, reloadSessions: () => setTick((t) => t + 1) };
+}
+
+/** Where an account is signed in, for its row. */
+function SessionCell({ session, isMe }: { session?: UserSession; isMe: boolean }) {
+  if (!session) return <span className="text-muted">{EMPTY}</span>;
+  const where = session.computer ?? "an unknown computer";
+  return session.active ? (
+    <div className="flex flex-col items-start gap-0.5">
+      <StatusChip color="success">{isMe ? "Signed in here" : `On ${where}`}</StatusChip>
+      <span className="text-xs text-muted">Since {formatDateTime(session.started_at)}</span>
+    </div>
+  ) : (
+    <div
+      className="flex flex-col items-start gap-0.5"
+      title="The app hasn't checked in for a few minutes: it may have closed without signing out, or the computer is asleep or offline."
+    >
+      <StatusChip color="default">Not responding</StatusChip>
+      <span className="text-xs text-muted">
+        On {where}, last seen {formatDateTime(session.last_seen_at)}
+      </span>
+    </div>
+  );
+}
+
+function SignOutUserDialog({
+  user,
+  session,
+  onOpenChange,
+  onDone,
+}: {
+  user: User | null;
+  session?: UserSession;
+  onOpenChange: (open: boolean) => void;
+  onDone: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string>();
+  useEffect(() => setMessage(undefined), [user]);
+
+  async function signOut() {
+    if (!user) return;
+    setBusy(true);
+    setMessage(undefined);
+    try {
+      await api.signOutUser(user.id);
+      toast.success(`Signed out ${user.display_name}`);
+      onOpenChange(false);
+      onDone();
+    } catch (e) {
+      setMessage(e instanceof ApiError ? e.message : String(e));
+      onDone();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal>
+      <Modal.Backdrop isOpen={!!user} onOpenChange={onOpenChange} isDismissable={!busy}>
+        <Modal.Container size="sm">
+          <Modal.Dialog>
+            <Modal.CloseTrigger />
+            <Modal.Header>
+              <Modal.Heading>Sign out {user?.display_name}?</Modal.Heading>
+            </Modal.Header>
+            <Modal.Body>
+              <Banner message={message} />
+              <p className="text-sm">
+                {session?.computer ?? "Their computer"} goes back to the sign-in screen within a few seconds, saying an
+                administrator signed them out. Anything they haven't saved there is lost. They can sign in again.
+              </p>
+            </Modal.Body>
+            <Modal.Footer>
+              <Button slot="close" variant="tertiary" isDisabled={busy}>
+                Cancel
+              </Button>
+              <Button variant="danger" isPending={busy} onPress={() => void signOut()}>
+                <LogOut className="size-4" /> Sign out
+              </Button>
+            </Modal.Footer>
+          </Modal.Dialog>
+        </Modal.Container>
+      </Modal.Backdrop>
+    </Modal>
+  );
+}
+
 export function UsersPage() {
-  const { can } = useAuth();
+  const { can, user: me } = useAuth();
   const { data, error, loading, reload } = useAsync(() => api.listUsers(), []);
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<User | null>(null);
   const [resetting, setResetting] = useState<User | null>(null);
+  const [signingOut, setSigningOut] = useState<User | null>(null);
+  const { sessions, reloadSessions } = useSessions(can("admin"));
   const byId = new Map((data ?? []).map((u) => [u.id, u]));
 
   if (!can("admin")) {
@@ -465,6 +578,7 @@ export function UsersPage() {
                 <Table.Column>Username</Table.Column>
                 <Table.Column>Role</Table.Column>
                 <Table.Column>Last sign-in</Table.Column>
+                <Table.Column>Signed in</Table.Column>
                 <Table.Column>State</Table.Column>
                 <Table.Column>
                   <span className="sr-only">Actions</span>
@@ -484,6 +598,9 @@ export function UsersPage() {
                     <Table.Cell>{roleMeta[u.role].label}</Table.Cell>
                     <Table.Cell>{u.last_sign_in_at ? formatDateTime(u.last_sign_in_at) : EMPTY}</Table.Cell>
                     <Table.Cell>
+                      <SessionCell session={sessions.get(u.id)} isMe={u.id === me.id} />
+                    </Table.Cell>
+                    <Table.Cell>
                       <div className="flex flex-wrap gap-1.5">
                         <StatusChip color={u.is_active ? "success" : "default"}>
                           {u.is_active ? "Active" : "Inactive"}
@@ -493,9 +610,16 @@ export function UsersPage() {
                     </Table.Cell>
                     <Table.Cell>
                       <div className="flex items-center justify-between gap-3">
-                        <Button size="sm" variant="ghost" onPress={() => setResetting(u)}>
-                          <KeyRound className="size-4" /> Reset password
-                        </Button>
+                        <div className="flex items-center gap-1">
+                          <Button size="sm" variant="ghost" onPress={() => setResetting(u)}>
+                            <KeyRound className="size-4" /> Reset password
+                          </Button>
+                          {sessions.has(u.id) && u.id !== me.id && (
+                            <Button size="sm" variant="ghost" onPress={() => setSigningOut(u)}>
+                              <LogOut className="size-4" /> Sign out
+                            </Button>
+                          )}
+                        </div>
                         {u.is_active && u.reset_requested_at && (
                           <span title={`Requested ${formatDateTime(u.reset_requested_at)}`}>
                             <Chip size="sm" variant="primary" color="danger">
@@ -513,6 +637,12 @@ export function UsersPage() {
         </Table>
       )}
 
+      <SignOutUserDialog
+        user={signingOut}
+        session={signingOut ? sessions.get(signingOut.id) : undefined}
+        onOpenChange={(o) => !o && setSigningOut(null)}
+        onDone={reloadSessions}
+      />
       <NewUserDialog isOpen={adding} onOpenChange={setAdding} onSaved={reload} />
       <EditUserDialog user={editing} onOpenChange={(o) => !o && setEditing(null)} onSaved={reload} />
       <ResetPasswordDialog

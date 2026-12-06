@@ -121,8 +121,17 @@ All of these live in `whitestar-core` so every backend applies them identically.
   someone is signed in, even when idle or locked), compares this computer's id with the account's.
   When they differ, the account signed in elsewhere: this computer signs out, audits "Signed out"
   with the reason "Signed in on <computer>", and the sign-in screen says who signed in where and
-  when. Signing out clears the id only if it's still this computer's. Closing the app leaves it set,
-  which does no harm: the next sign-in replaces it. Copies between databases don't carry sessions.
+  when. Signing out clears the id only if it's still this computer's, and closing the app signs out
+  (audited as "Closed White Star Calibration"; it gives up after 3 seconds if the database doesn't
+  answer). Copies between databases don't carry sessions.
+* **Who's signed in** (Users page, administrators only): an open app checks in about once a minute
+  (`users.session_seen_at`, schema 25; `auth_status` does it, so idle and locked screens count). The
+  Signed in column shows each account's computer and since when, or "Not responding" when it hasn't
+  checked in for 3 minutes (it crashed, lost power, or is asleep or offline). **Sign out** ends the
+  session and records who did it (`session_ended_by`, `session_ended_at`, and an audit entry with the
+  reason "Signed out by an administrator"); that computer finds no session at its next check, goes
+  back to the sign-in screen, and says which administrator signed it out. Administrators sign
+  themselves out with Sign out, not from this page.
 * **Auto-lock**: after the admin-configured idle time (default 15 minutes), the app locks and asks for
   the password. The backend enforces the same timeout, and the UI stays mounted underneath, so unsaved
   form input survives the lock.
@@ -175,7 +184,7 @@ which may repeat), `TRUE`/`FALSE`, `LOWER()` for case-insensitive comparison, an
 
 | Backend | Driver | Schema | Windows login |
 |---|---|---|---|
-| SQLite | sqlx | `migrations/sqlite` (versions 1 to 24) | n/a (a file) |
+| SQLite | sqlx | `migrations/sqlite` (versions 1 to 25) | n/a (a file) |
 | PostgreSQL 12+ | sqlx | `migrations/postgres` (5 onward) | No. Use a database account; a blank password falls back to the user's `pgpass.conf`. |
 | MySQL 8 / MariaDB 10.5+ | sqlx | `migrations/mysql` (5 onward) | No. Use a database account. |
 | SQL Server 2016+ / Azure SQL | tiberius | `migrations/mssql` (5 onward), run by White Star Calibration's own migrator | **Yes** (SSPI: each person's own Windows account, no stored password) |

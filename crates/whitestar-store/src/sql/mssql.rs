@@ -372,6 +372,11 @@ const MIGRATIONS: &[(i64, &str, &str)] = &[
         "user sessions",
         include_str!("../../migrations/mssql/0024_user_sessions.sql"),
     ),
+    (
+        25,
+        "session activity",
+        include_str!("../../migrations/mssql/0025_session_activity.sql"),
+    ),
 ];
 
 // Named before the app became White Star Calibration (it was PolarisCal). Existing

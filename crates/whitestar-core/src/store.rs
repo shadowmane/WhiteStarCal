@@ -1,7 +1,9 @@
 use async_trait::async_trait;
 
 use crate::audit::{Actor, AuditEntry, AuditFilter, WriteContext};
-use crate::auth::{ActiveSession, NewUser, User, UserCredentials, UserUpdate};
+use crate::auth::{
+    ActiveSession, NewUser, SessionEnded, User, UserCredentials, UserSession, UserUpdate,
+};
 use crate::certificate::{
     Certificate, CertificateDetails, CertificateFilter, CertificateSigner, CertificateSummary,
     CertificateTemplate,
@@ -63,6 +65,16 @@ pub trait Store: Send + Sync {
     async fn begin_session(&self, user_id: Id) -> Result<String>;
     /// The account's current session, if it has one.
     async fn current_session(&self, user_id: Id) -> Result<Option<ActiveSession>>;
+    /// Notes that the computer holding session `session_id` is still there.
+    async fn touch_session(&self, user_id: Id, session_id: &str) -> Result<()>;
+    /// Every active account's current session, active or not.
+    async fn list_sessions(&self) -> Result<Vec<UserSession>>;
+    /// An administrator ends the account's session; its computer signs out when it next
+    /// checks. Fails with a conflict if the account isn't signed in.
+    async fn sign_out_user(&self, ctx: &WriteContext, user_id: Id) -> Result<()>;
+    /// Who ended the account's last session from the Users page, if an administrator did
+    /// and it hasn't signed in since.
+    async fn session_ended(&self, user_id: Id) -> Result<Option<SessionEnded>>;
     async fn list_users(&self) -> Result<Vec<User>>;
     async fn get_user(&self, id: Id) -> Result<User>;
     async fn create_user(&self, ctx: &WriteContext, input: NewUser) -> Result<User>;
