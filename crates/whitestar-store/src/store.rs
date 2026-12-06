@@ -13,7 +13,7 @@ use whitestar_core::audit::{
     lookup_snapshot, user_snapshot,
 };
 use whitestar_core::auth::{
-    NewUser, PasswordPolicy, User, UserCredentials, UserUpdate, hash_password,
+    ActiveSession, NewUser, PasswordPolicy, User, UserCredentials, UserUpdate, hash_password,
 };
 use whitestar_core::certificate::{
     Certificate, CertificateDetails, CertificateFilter, CertificateKind, CertificateSigner,
@@ -305,6 +305,14 @@ fn interval_from(row: &Row) -> Result<Option<CalInterval>> {
 
 /// The current time to the microsecond: the finest every backend stores, so a copy
 /// between backends keeps timestamps exactly.
+/// A new session id: 128 random bits as hex.
+fn new_session_id() -> Result<String> {
+    let mut bytes = [0u8; 16];
+    getrandom::fill(&mut bytes)
+        .map_err(|e| Error::Database(format!("could not start a session: {e}")))?;
+    Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
+}
+
 fn now() -> DateTime<Utc> {
     Utc::now().trunc_subsecs(6)
 }
@@ -1973,15 +1981,72 @@ impl Store for SqlStore {
         Ok(())
     }
 
-    async fn record_sign_out(&self, actor: &Actor) -> Result<()> {
-        let mut conn = self.conn().await?;
-        let ctx = WriteContext::new(actor.clone(), None);
+    async fn record_sign_out(
+        &self,
+        actor: &Actor,
+        session_id: Option<&str>,
+        reason: Option<&str>,
+    ) -> Result<()> {
+        let mut tx = self.begin().await?;
+        if let Some(session_id) = session_id {
+            tx.execute(
+                "UPDATE users SET session_id = NULL, session_computer = NULL, session_started_at = NULL
+                 WHERE id = ?1 AND session_id = ?2",
+                params![actor.user_id, session_id],
+            )
+            .await?;
+        }
+        let ctx = WriteContext::new(actor.clone(), reason.map(str::to_string));
         write_audit(
-            &mut conn,
+            &mut tx,
             NewAuditEntry::by(&ctx, AuditAction::SignOut, AuditEntity::Session)
                 .subject(actor.user_id, &actor.username),
         )
-        .await
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    async fn begin_session(&self, user_id: Id) -> Result<String> {
+        let id = new_session_id()?;
+        let updated = self
+            .conn()
+            .await?
+            .execute(
+                "UPDATE users SET session_id = ?2, session_computer = ?3, session_started_at = ?4
+                 WHERE id = ?1",
+                params![user_id, &id, crate::computer::this_computer(), now()],
+            )
+            .await?;
+        if updated == 0 {
+            return Err(Error::NotFound {
+                entity: "user",
+                id: user_id,
+            });
+        }
+        Ok(id)
+    }
+
+    async fn current_session(&self, user_id: Id) -> Result<Option<ActiveSession>> {
+        let row = self
+            .conn()
+            .await?
+            .fetch_optional(
+                "SELECT session_id, session_computer, session_started_at FROM users WHERE id = ?1",
+                params![user_id],
+            )
+            .await?;
+        let Some(row) = row else { return Ok(None) };
+        let Some(id) = row.get::<Option<String>>("session_id")? else {
+            return Ok(None);
+        };
+        Ok(Some(ActiveSession {
+            id,
+            computer: row.get("session_computer")?,
+            started_at: row
+                .get::<Option<DateTime<Utc>>>("session_started_at")?
+                .unwrap_or_else(now),
+        }))
     }
 
     async fn list_users(&self) -> Result<Vec<User>> {

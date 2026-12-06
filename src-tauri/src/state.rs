@@ -3,6 +3,10 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
+use chrono::{DateTime, Utc};
+use serde::Serialize;
+use ts_rs::TS;
+
 use whitestar_core::Store;
 use whitestar_core::auth::User;
 use whitestar_core::model::AppSettings;
@@ -54,8 +58,23 @@ pub async fn open_configured(
 #[derive(Debug, Clone)]
 pub struct Session {
     pub user: User,
+    /// The id of this computer's session in the database. When the account's current
+    /// session there has another id, the account signed in on another computer.
+    pub session_id: String,
     pub last_activity: Instant,
     pub locked: bool,
+}
+
+/// Why this computer was signed out: the account signed in on another computer. Shown
+/// on the sign-in screen until someone signs in here again.
+#[derive(Debug, Clone, Serialize, TS)]
+#[ts(export)]
+pub struct SignedOutElsewhere {
+    pub username: String,
+    /// The other computer's name or IP address, if known.
+    pub computer: Option<String>,
+    /// When the account signed in there.
+    pub at: DateTime<Utc>,
 }
 
 /// The database in use. Replaced as a whole when an admin changes the connection.
@@ -78,6 +97,7 @@ pub struct AppState {
     /// Until when an administrator who signed in on the sign-in screen may change the
     /// connection without a session.
     connection_rights_until: Mutex<Option<Instant>>,
+    pub signed_out_elsewhere: Mutex<Option<SignedOutElsewhere>>,
 }
 
 impl AppState {
@@ -111,6 +131,7 @@ impl AppState {
             session: Mutex::new(None),
             idle_lock_minutes: AtomicU32::new(AppSettings::DEFAULT_IDLE_LOCK_MINUTES),
             connection_rights_until: Mutex::new(None),
+            signed_out_elsewhere: Mutex::new(None),
         }
     }
 
@@ -185,6 +206,20 @@ impl AppState {
 
     pub fn set_idle_lock_minutes(&self, minutes: u32) {
         self.idle_lock_minutes.store(minutes, Ordering::Relaxed);
+    }
+
+    pub fn set_signed_out_elsewhere(&self, value: Option<SignedOutElsewhere>) {
+        *self
+            .signed_out_elsewhere
+            .lock()
+            .unwrap_or_else(|p| p.into_inner()) = value;
+    }
+
+    pub fn signed_out_elsewhere(&self) -> Option<SignedOutElsewhere> {
+        self.signed_out_elsewhere
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone()
     }
 
     /// Runs `f` with the session slot locked. Never hold this across an `.await`.

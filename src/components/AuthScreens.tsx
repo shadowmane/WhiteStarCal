@@ -5,9 +5,11 @@ import { Alert, Button, Form, Spinner } from "@heroui/react";
 import { Lock, Sparkle } from "lucide-react";
 import { getVersion } from "@tauri-apps/api/app";
 import { type ReactNode, useEffect, useState } from "react";
+import type { SignedOutElsewhere } from "../bindings/SignedOutElsewhere";
 import type { User } from "../bindings/User";
 import { ApiError, api } from "../lib/api";
 import { type FieldErrors, fieldErrors } from "../lib/forms";
+import { formatDateTime } from "../lib/format";
 import { checkPassword, describePasswordRules, isPasswordExpired } from "../lib/password";
 import { ConnectionButton } from "./ConnectionStatus";
 import { ConnectionDialog } from "./DatabaseForms";
@@ -241,8 +243,32 @@ export function SetupScreen({ onDone }: { onDone: () => void }) {
 /** Failed attempts before the sign-in screen offers to ask for a password reset. */
 const MISSES_BEFORE_RESET_REQUEST = 3;
 
-export function SignInScreen({ onDone }: { onDone: () => void }) {
-  const [username, setUsername] = useState("");
+/** Why this computer was signed out, when another computer signed in to the account. */
+function SignedOutNotice({ elsewhere }: { elsewhere: SignedOutElsewhere }) {
+  return (
+    <Alert status="warning" className="mb-4">
+      <Alert.Indicator />
+      <Alert.Content>
+        <Alert.Title>You were signed out</Alert.Title>
+        <Alert.Description>
+          {elsewhere.username} signed in on {elsewhere.computer ?? "another computer"} at{" "}
+          {formatDateTime(elsewhere.at)}. An account can be signed in on one computer at a time; signing in here
+          signs it out there.
+        </Alert.Description>
+      </Alert.Content>
+    </Alert>
+  );
+}
+
+export function SignInScreen({
+  onDone,
+  signedOutElsewhere,
+}: {
+  onDone: () => void;
+  /** Set when this computer was signed out because the account signed in on another. */
+  signedOutElsewhere?: SignedOutElsewhere | null;
+}) {
+  const [username, setUsername] = useState(signedOutElsewhere?.username ?? "");
   const [password, setPassword] = useState("");
   const { busy, message, setMessage, run } = useSubmit();
   // Wrong passwords so far, in all and for each username (a reset request is for one account).
@@ -267,6 +293,7 @@ export function SignInScreen({ onDone }: { onDone: () => void }) {
 
   return (
     <AuthLayout title="Sign in" onConnectionChanged={onDone}>
+      {signedOutElsewhere && !message && <SignedOutNotice elsewhere={signedOutElsewhere} />}
       <ErrorBanner message={message} />
       <Form
         validationBehavior="aria"
@@ -442,7 +469,13 @@ export function LockScreen({
           onSubmit={(e) => {
             e.preventDefault();
             void run(async () => {
-              await api.unlockSession(password);
+              try {
+                await api.unlockSession(password);
+              } catch (e) {
+                // Signed in on another computer meanwhile: back to the sign-in screen, which says so.
+                if (e instanceof ApiError && e.kind === "unauthenticated") return onUnlocked();
+                throw e;
+              }
               setPassword("");
               onUnlocked();
             });

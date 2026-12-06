@@ -131,6 +131,17 @@ fn join_and(items: &[&str]) -> String {
     }
 }
 
+/// An account's current sign-in. An account is signed in on one computer at a time:
+/// signing in on another replaces it, and the first computer then signs out.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ActiveSession {
+    /// A random id only the computer holding the session knows.
+    pub id: String,
+    /// The computer's name, or its IP address when it has no name.
+    pub computer: Option<String>,
+    pub started_at: DateTime<Utc>,
+}
+
 /// A user account, without its password hash.
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[ts(export)]

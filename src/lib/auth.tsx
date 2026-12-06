@@ -36,6 +36,8 @@ export function useAuth(): AuthContextValue {
 const ACTIVITY_EVENTS = ["pointerdown", "keydown", "wheel", "pointermove"] as const;
 const HEARTBEAT_MS = 60_000;
 const CHECK_MS = 10_000;
+/** How often a signed-in (or locked) screen asks whether the account signed in elsewhere. */
+const SESSION_CHECK_MS = 15_000;
 
 /**
  * Locks after `minutes` without keyboard/mouse activity, and tells the backend the
@@ -94,6 +96,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener(AUTH_CHANGED_EVENT, onChange);
   }, [refresh]);
 
+  // While someone is signed in, even idle or locked, notice when the account signs in on
+  // another computer (which signs this one out). The status only changes the screen when
+  // something in it changed.
+  const hasUser = !!status?.user;
+  useEffect(() => {
+    if (!hasUser) return;
+    const timer = window.setInterval(() => {
+      api.authStatus().then(
+        (next) => setStatus((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next)),
+        () => undefined,
+      );
+    }, SESSION_CHECK_MS);
+    return () => window.clearInterval(timer);
+  }, [hasUser]);
+
   const signOut = useCallback(async () => {
     await api.signOut().catch(() => {});
     await refresh();
@@ -119,7 +136,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return withNotice(<ConnectionErrorScreen message={status.connection_error ?? "Unknown error"} onRetry={refresh} />);
   }
   if (status.setup_required) return withNotice(<SetupScreen onDone={refresh} />);
-  if (!user) return withNotice(<SignInScreen onDone={refresh} />);
+  if (!user) return withNotice(<SignInScreen onDone={refresh} signedOutElsewhere={status.signed_out_elsewhere} />);
   if (user.must_change_password)
     return withNotice(<ChangePasswordScreen user={user} onDone={refresh} onSignOut={signOut} />);
 

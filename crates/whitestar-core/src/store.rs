@@ -1,7 +1,7 @@
 use async_trait::async_trait;
 
 use crate::audit::{Actor, AuditEntry, AuditFilter, WriteContext};
-use crate::auth::{NewUser, User, UserCredentials, UserUpdate};
+use crate::auth::{ActiveSession, NewUser, User, UserCredentials, UserUpdate};
 use crate::certificate::{
     Certificate, CertificateDetails, CertificateFilter, CertificateSigner, CertificateSummary,
     CertificateTemplate,
@@ -49,7 +49,20 @@ pub trait Store: Send + Sync {
     async fn credentials(&self, username: &str) -> Result<Option<UserCredentials>>;
     /// Audits a sign-in attempt; on success also stamps the user's last sign-in time.
     async fn record_sign_in(&self, attempted_username: &str, user: Option<&User>) -> Result<()>;
-    async fn record_sign_out(&self, actor: &Actor) -> Result<()>;
+    /// Audits a sign-out, with why when it wasn't the user's choice. Also ends the session
+    /// `session_id`, if it's still the account's current one (another computer may have
+    /// taken over since).
+    async fn record_sign_out(
+        &self,
+        actor: &Actor,
+        session_id: Option<&str>,
+        reason: Option<&str>,
+    ) -> Result<()>;
+    /// Starts a session for the account on this computer, replacing any session it has on
+    /// another (one computer at a time). Returns the new session's id.
+    async fn begin_session(&self, user_id: Id) -> Result<String>;
+    /// The account's current session, if it has one.
+    async fn current_session(&self, user_id: Id) -> Result<Option<ActiveSession>>;
     async fn list_users(&self) -> Result<Vec<User>>;
     async fn get_user(&self, id: Id) -> Result<User>;
     async fn create_user(&self, ctx: &WriteContext, input: NewUser) -> Result<User>;

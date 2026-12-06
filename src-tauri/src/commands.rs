@@ -29,7 +29,7 @@ use whitestar_core::schedule::DueSummary;
 use whitestar_core::{Error, FieldError, Id, Store};
 
 use crate::files::{self, FileError};
-use crate::state::{AppState, Session};
+use crate::state::{AppState, Session, SignedOutElsewhere};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "snake_case")]
@@ -132,7 +132,7 @@ async fn check_session(
 ) -> CmdResult<(Arc<dyn Store>, User)> {
     let store = store(state)?;
     let timeout = state.idle_timeout();
-    let user_id = state.with_session(|slot| {
+    let (user_id, session_id) = state.with_session(|slot| {
         let session = slot
             .as_mut()
             .ok_or_else(|| CommandError::new(ErrorKind::Unauthenticated, "Sign in to continue."))?;
@@ -145,7 +145,7 @@ async fn check_session(
                 "White Star Calibration locked after a period of inactivity.",
             ));
         }
-        Ok(session.user.id)
+        Ok((session.user.id, session.session_id.clone()))
     })?;
 
     // Another admin may have changed this account's role or deactivated it since sign-in.
@@ -160,6 +160,12 @@ async fn check_session(
         }
         Err(e) => return Err(e.into()),
     };
+    if let Some(elsewhere) = signed_in_elsewhere(state, &store, &user, &session_id).await {
+        return Err(CommandError::new(
+            ErrorKind::Unauthenticated,
+            elsewhere_message(&elsewhere),
+        ));
+    }
     state.with_session(|slot| {
         if let Some(session) = slot {
             session.user = user.clone();
@@ -200,14 +206,87 @@ pub(crate) fn ctx(user: &User, reason: Option<String>) -> WriteContext {
     WriteContext::new(actor(user), reason)
 }
 
-fn start_session(state: &AppState, user: &User) {
+/// Signs `user` in on this computer, which signs the account out on any other.
+async fn start_session(state: &AppState, store: &Arc<dyn Store>, user: &User) -> CmdResult<()> {
+    let session_id = store.begin_session(user.id).await?;
+    resume_session(state, user, session_id);
+    Ok(())
+}
+
+/// Keeps this computer's session after the signed-in account changed (its password, its
+/// own details).
+fn refresh_session_user(state: &AppState, user: &User) {
+    state.with_session(|slot| {
+        if let Some(session) = slot {
+            session.user = user.clone();
+            session.last_activity = Instant::now();
+            session.locked = false;
+        }
+    });
+}
+
+fn resume_session(state: &AppState, user: &User, session_id: String) {
+    state.set_signed_out_elsewhere(None);
     state.with_session(|slot| {
         *slot = Some(Session {
             user: user.clone(),
+            session_id,
             last_activity: Instant::now(),
             locked: false,
         })
     });
+}
+
+/// Whether the account has signed in on another computer since this one signed in. If
+/// so, signs this computer out, audits why, and remembers it for the sign-in screen.
+/// A database error counts as "no": it's checked again on the next action.
+async fn signed_in_elsewhere(
+    state: &AppState,
+    store: &Arc<dyn Store>,
+    user: &User,
+    session_id: &str,
+) -> Option<SignedOutElsewhere> {
+    let current = match store.current_session(user.id).await {
+        Ok(Some(current)) if current.id != session_id => current,
+        _ => return None,
+    };
+    let elsewhere = SignedOutElsewhere {
+        username: user.username.clone(),
+        computer: current.computer,
+        at: current.started_at,
+    };
+    // Only the check that actually ends this session audits it (several can race).
+    let ended = state.with_session(|slot| {
+        let ours = slot.as_ref().is_some_and(|s| s.session_id == session_id);
+        if ours {
+            *slot = None;
+        }
+        ours
+    });
+    if ended {
+        state.set_signed_out_elsewhere(Some(elsewhere.clone()));
+        let reason = match &elsewhere.computer {
+            Some(computer) => format!("Signed in on {computer}"),
+            None => "Signed in on another computer".to_string(),
+        };
+        let _ = store
+            .record_sign_out(&actor(user), None, Some(&reason))
+            .await;
+    }
+    Some(elsewhere)
+}
+
+fn elsewhere_message(elsewhere: &SignedOutElsewhere) -> String {
+    match &elsewhere.computer {
+        Some(computer) => format!(
+            "You were signed out because {} signed in on {computer}.",
+            elsewhere.username
+        ),
+        None => format!(
+            "You were signed out because {} signed in on another computer.",
+            elsewhere.username
+        ),
+    }
 }
 
 /// A real Argon2 hash to verify against when the username doesn't exist, so a
@@ -271,6 +350,8 @@ pub struct AuthStatus {
     pub update_checks: bool,
     /// The rules for new passwords, for the setup and password-change screens.
     pub password_policy: PasswordPolicy,
+    /// Set when this computer was signed out because the account signed in on another.
+    pub signed_out_elsewhere: Option<SignedOutElsewhere>,
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -290,21 +371,34 @@ pub async fn auth_status(state: State<'_, AppState>) -> CmdResult<AuthStatus> {
                 idle_lock_minutes,
                 update_checks: true,
                 password_policy: PasswordPolicy::default(),
+                signed_out_elsewhere: None,
             });
         }
     };
     let setup_required = store.user_count().await? == 0;
     let settings = store.settings().await.unwrap_or_default();
     let timeout = state.idle_timeout();
-    let (user, locked) = state.with_session(|slot| match slot {
+    let (mut user, mut locked, session_id) = state.with_session(|slot| match slot {
         Some(session) => {
             if !session.locked && session.last_activity.elapsed() > timeout {
                 session.locked = true;
             }
-            (Some(session.user.clone()), session.locked)
+            (
+                Some(session.user.clone()),
+                session.locked,
+                Some(session.session_id.clone()),
+            )
         }
-        None => (None, false),
+        None => (None, false, None),
     });
+    // The UI asks every few seconds, so a takeover shows up even on an idle or locked
+    // screen.
+    if let (Some(u), Some(id)) = (&user, &session_id)
+        && signed_in_elsewhere(&state, &store, u, id).await.is_some()
+    {
+        user = None;
+        locked = false;
+    }
     Ok(AuthStatus {
         connected: true,
         connection_error: None,
@@ -314,6 +408,7 @@ pub async fn auth_status(state: State<'_, AppState>) -> CmdResult<AuthStatus> {
         idle_lock_minutes,
         update_checks: settings.update_checks,
         password_policy: settings.password_policy,
+        signed_out_elsewhere: state.signed_out_elsewhere(),
     })
 }
 
@@ -323,7 +418,7 @@ pub async fn setup_admin(state: State<'_, AppState>, input: NewUser) -> CmdResul
     let username = input.username.clone();
     let user = store.create_first_admin(input).await?;
     store.record_sign_in(&username, Some(&user)).await?;
-    start_session(&state, &user);
+    start_session(&state, &store, &user).await?;
     Ok(user)
 }
 
@@ -356,7 +451,7 @@ pub async fn sign_in(
     if policy.is_expired(user.password_changed_at, Utc::now()) {
         user = store.expire_password(&user).await?;
     }
-    start_session(&state, &user);
+    start_session(&state, &store, &user).await?;
     Ok(user)
 }
 
@@ -373,9 +468,11 @@ pub async fn request_password_reset(state: State<'_, AppState>, username: String
 
 #[tauri::command(rename_all = "snake_case")]
 pub async fn sign_out(state: State<'_, AppState>) -> CmdResult<()> {
-    let user = state.with_session(|slot| slot.take().map(|s| s.user));
-    if let (Some(user), Ok(store)) = (user, store(&state)) {
-        store.record_sign_out(&actor(&user)).await?;
+    let session = state.with_session(|slot| slot.take());
+    if let (Some(session), Ok(store)) = (session, store(&state)) {
+        store
+            .record_sign_out(&actor(&session.user), Some(&session.session_id), None)
+            .await?;
     }
     Ok(())
 }
@@ -394,14 +491,24 @@ pub async fn lock_session(state: State<'_, AppState>) -> CmdResult<()> {
 #[tauri::command(rename_all = "snake_case")]
 pub async fn unlock_session(state: State<'_, AppState>, password: String) -> CmdResult<User> {
     let store = store(&state)?;
-    let username = state
-        .with_session(|slot| slot.as_ref().map(|s| s.user.username.clone()))
+    let (user, session_id) = state
+        .with_session(|slot| {
+            slot.as_ref()
+                .map(|s| (s.user.clone(), s.session_id.clone()))
+        })
         .ok_or_else(|| CommandError::new(ErrorKind::Unauthenticated, "Sign in to continue."))?;
+    if let Some(elsewhere) = signed_in_elsewhere(&state, &store, &user, &session_id).await {
+        return Err(CommandError::new(
+            ErrorKind::Unauthenticated,
+            elsewhere_message(&elsewhere),
+        ));
+    }
+    let username = user.username;
     let creds = store.credentials(&username).await?;
     match creds {
         Some(c) if c.user.is_active && verify_password(&password, &c.password_hash) => {
             store.record_sign_in(&username, Some(&c.user)).await?;
-            start_session(&state, &c.user);
+            resume_session(&state, &c.user, session_id);
             Ok(c.user)
         }
         _ => {
@@ -444,7 +551,7 @@ pub async fn change_password(
     let updated = store
         .set_password(&ctx(&user, None), user.id, &new_password, false)
         .await?;
-    start_session(&state, &updated);
+    refresh_session_user(&state, &updated);
     Ok(updated)
 }
 
@@ -502,7 +609,7 @@ pub async fn update_user(
         .update_user(&ctx(&me, None), id, expected_version, input)
         .await?;
     if updated.id == me.id {
-        start_session(&state, &updated);
+        refresh_session_user(&state, &updated);
     }
     Ok(updated)
 }
@@ -1374,7 +1481,9 @@ mod tests {
             ErrorKind::Unauthenticated
         );
 
-        start_session(&state, &viewer);
+        start_session(&state, &state.store().unwrap(), &viewer)
+            .await
+            .unwrap();
         assert!(require(&state, Need::SignedIn).await.is_ok());
         assert_eq!(
             err_kind(require(&state, Need::Editor).await),
@@ -1385,7 +1494,9 @@ mod tests {
             ErrorKind::Forbidden
         );
 
-        start_session(&state, &admin);
+        start_session(&state, &state.store().unwrap(), &admin)
+            .await
+            .unwrap();
         assert!(require(&state, Need::Admin).await.is_ok());
 
         // Simulate the idle timeout passing.
@@ -1402,7 +1513,9 @@ mod tests {
     #[tokio::test]
     async fn background_checks_dont_keep_the_session_awake() {
         let (state, _dir, admin, _viewer) = state_with_users().await;
-        start_session(&state, &admin);
+        start_session(&state, &state.store().unwrap(), &admin)
+            .await
+            .unwrap();
         let idle = Duration::from_secs(10 * 60);
         state.with_session(|s| s.as_mut().unwrap().last_activity = Instant::now() - idle);
         assert!(require_passive(&state, Need::Admin).await.is_ok());
@@ -1415,7 +1528,9 @@ mod tests {
     #[tokio::test]
     async fn deactivated_accounts_are_signed_out() {
         let (state, _dir, admin, viewer) = state_with_users().await;
-        start_session(&state, &viewer);
+        start_session(&state, &state.store().unwrap(), &viewer)
+            .await
+            .unwrap();
         let store = state.store().unwrap();
         store
             .update_user(
@@ -1436,5 +1551,93 @@ mod tests {
             ErrorKind::Unauthenticated
         );
         assert!(state.with_session(|s| s.is_none()));
+    }
+
+    #[tokio::test]
+    async fn signing_in_elsewhere_signs_this_computer_out() {
+        let (state, dir, admin, _viewer) = state_with_users().await;
+        let store = state.store().unwrap();
+        start_session(&state, &store, &admin).await.unwrap();
+        assert!(require(&state, Need::Admin).await.is_ok());
+
+        // The same account signs in on another computer sharing the database.
+        let other = AppState::new(
+            dir.path().join("other.json"),
+            "test".into(),
+            Ok(store.clone()),
+        );
+        start_session(&other, &store, &admin).await.unwrap();
+
+        // This computer's next action signs it out, saying why.
+        let err = require(&state, Need::Admin)
+            .await
+            .err()
+            .expect("signed out");
+        assert_eq!(err.kind, ErrorKind::Unauthenticated);
+        assert!(
+            err.message
+                .starts_with("You were signed out because admin signed in on")
+        );
+        assert!(state.with_session(|s| s.is_none()));
+        let notice = state
+            .signed_out_elsewhere()
+            .expect("a notice for the sign-in screen");
+        assert_eq!(notice.username, "admin");
+        assert_eq!(notice.computer, whitestar_store::this_computer());
+
+        // The other computer carries on, and the audit log records the forced sign-out once.
+        assert!(require(&other, Need::Admin).await.is_ok());
+        assert!(require(&state, Need::Admin).await.is_err());
+        let sign_outs: Vec<_> = store
+            .list_audit(&AuditFilter::default())
+            .await
+            .unwrap()
+            .into_iter()
+            .filter(|e| e.action == whitestar_core::model::AuditAction::SignOut)
+            .collect();
+        assert_eq!(sign_outs.len(), 1);
+        assert!(
+            sign_outs[0]
+                .reason
+                .as_deref()
+                .unwrap()
+                .starts_with("Signed in on")
+        );
+
+        // Signing in here again takes the session back and clears the notice.
+        start_session(&state, &store, &admin).await.unwrap();
+        assert!(state.signed_out_elsewhere().is_none());
+        assert!(require(&state, Need::Admin).await.is_ok());
+        assert_eq!(
+            err_kind(require(&other, Need::Admin).await),
+            ErrorKind::Unauthenticated
+        );
+    }
+
+    #[tokio::test]
+    async fn signing_out_after_being_replaced_keeps_the_new_session() {
+        let (state, dir, admin, _viewer) = state_with_users().await;
+        let store = state.store().unwrap();
+        start_session(&state, &store, &admin).await.unwrap();
+        let first = state.with_session(|s| s.as_ref().unwrap().session_id.clone());
+        let other = AppState::new(
+            dir.path().join("other.json"),
+            "test".into(),
+            Ok(store.clone()),
+        );
+        start_session(&other, &store, &admin).await.unwrap();
+        // The first computer signs out before it noticed: the second stays signed in.
+        store
+            .record_sign_out(&actor(&admin), Some(&first), None)
+            .await
+            .unwrap();
+        assert!(require(&other, Need::Admin).await.is_ok());
+        // Signing out of the current session ends it.
+        let second = other.with_session(|s| s.as_ref().unwrap().session_id.clone());
+        store
+            .record_sign_out(&actor(&admin), Some(&second), None)
+            .await
+            .unwrap();
+        assert_eq!(store.current_session(admin.id).await.unwrap(), None);
     }
 }

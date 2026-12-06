@@ -115,6 +115,14 @@ All of these live in `whitestar-core` so every backend applies them identically.
 * **Sessions** live in memory in the desktop process. Each command re-reads the account, so a user an
   admin deactivates or demotes is affected on their next action, even on another computer sharing the
   database.
+* **One computer per account**: signing in stores a random session id, the computer's name, and the
+  time in `users.session_id`, `session_computer`, and `session_started_at` (schema 24), replacing
+  whatever was there. Each command, and `auth_status` (which the UI asks every 15 seconds while
+  someone is signed in, even when idle or locked), compares this computer's id with the account's.
+  When they differ, the account signed in elsewhere: this computer signs out, audits "Signed out"
+  with the reason "Signed in on <computer>", and the sign-in screen says who signed in where and
+  when. Signing out clears the id only if it's still this computer's. Closing the app leaves it set,
+  which does no harm: the next sign-in replaces it. Copies between databases don't carry sessions.
 * **Auto-lock**: after the admin-configured idle time (default 15 minutes), the app locks and asks for
   the password. The backend enforces the same timeout, and the UI stays mounted underneath, so unsaved
   form input survives the lock.
@@ -167,7 +175,7 @@ which may repeat), `TRUE`/`FALSE`, `LOWER()` for case-insensitive comparison, an
 
 | Backend | Driver | Schema | Windows login |
 |---|---|---|---|
-| SQLite | sqlx | `migrations/sqlite` (versions 1 to 23) | n/a (a file) |
+| SQLite | sqlx | `migrations/sqlite` (versions 1 to 24) | n/a (a file) |
 | PostgreSQL 12+ | sqlx | `migrations/postgres` (5 onward) | No. Use a database account; a blank password falls back to the user's `pgpass.conf`. |
 | MySQL 8 / MariaDB 10.5+ | sqlx | `migrations/mysql` (5 onward) | No. Use a database account. |
 | SQL Server 2016+ / Azure SQL | tiberius | `migrations/mssql` (5 onward), run by White Star Calibration's own migrator | **Yes** (SSPI: each person's own Windows account, no stored password) |

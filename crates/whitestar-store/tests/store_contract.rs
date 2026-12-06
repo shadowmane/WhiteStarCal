@@ -221,7 +221,7 @@ async fn fresh_database_is_migrated_and_seeded() {
     let h = harness().await;
     let info = h.store.info().await.unwrap();
     assert_eq!(info.backend, expected_backend());
-    assert_eq!(info.schema_version, 23);
+    assert_eq!(info.schema_version, 24);
     assert_eq!(info.asset_count, 0);
 
     let statuses = h
@@ -1889,7 +1889,7 @@ async fn sign_ins_are_audited() {
     let admin = s.get_user(1).await.unwrap();
     s.record_sign_in("admin", Some(&admin)).await.unwrap();
     s.record_sign_in("mallory", None).await.unwrap();
-    s.record_sign_out(&ctx().actor).await.unwrap();
+    s.record_sign_out(&ctx().actor, None, None).await.unwrap();
 
     assert!(s.get_user(1).await.unwrap().last_sign_in_at.is_some());
     let entries = s
@@ -4037,4 +4037,55 @@ async fn setting_up_needs_permissions_that_are_checked_first() {
 
     // Best effort: the server's test databases are thrown away with the container.
     let _ = whitestar_store::testing::execute_raw(&config, &cleanup).await;
+}
+
+#[tokio::test]
+async fn an_account_is_signed_in_on_one_computer_at_a_time() {
+    let h = harness().await;
+    let s = h.store.as_ref();
+    assert_eq!(s.current_session(1).await.unwrap(), None);
+
+    let first = s.begin_session(1).await.unwrap();
+    let current = s.current_session(1).await.unwrap().expect("a session");
+    assert_eq!(current.id, first);
+    assert_eq!(current.computer, whitestar_store::this_computer());
+    assert!(
+        (chrono::Utc::now() - current.started_at)
+            .num_seconds()
+            .abs()
+            < 60
+    );
+
+    // Signing in again (on another computer) replaces it.
+    let second = s.begin_session(1).await.unwrap();
+    assert_ne!(first, second);
+    assert_eq!(s.current_session(1).await.unwrap().unwrap().id, second);
+
+    // The replaced session signing out leaves the new one alone; the current one ends it.
+    s.record_sign_out(&ctx().actor, Some(&first), Some("Signed in on OTHER-PC"))
+        .await
+        .unwrap();
+    assert_eq!(s.current_session(1).await.unwrap().unwrap().id, second);
+    s.record_sign_out(&ctx().actor, Some(&second), None)
+        .await
+        .unwrap();
+    assert_eq!(s.current_session(1).await.unwrap(), None);
+
+    let reasons: Vec<_> = s
+        .list_audit(&AuditFilter {
+            entity: Some(AuditEntity::Session),
+            ..Default::default()
+        })
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|e| e.action == AuditAction::SignOut)
+        .map(|e| e.reason)
+        .collect();
+    assert_eq!(reasons, [None, Some("Signed in on OTHER-PC".to_string())]);
+
+    assert!(matches!(
+        s.begin_session(999).await,
+        Err(Error::NotFound { .. })
+    ));
 }
