@@ -586,6 +586,8 @@ export function UsersPage() {
               </Table.Header>
               <Table.Body
                 items={data ?? []}
+                // Rows are cached per user; redraw them when who's signed in changes.
+                dependencies={[sessions]}
                 renderEmptyState={() => <EmptyNote icon={<Users className="size-5" />} title="No users" />}
               >
                 {(u) => (
