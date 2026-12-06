@@ -5989,7 +5989,7 @@ checksum = "d4ca08e5ef825b65b056d9efbd95c8750683f0a6d0466d02e96dc2e4e360f3d2"
 
 [[package]]
 name = "whitestar-core"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "argon2",
  "async-trait",
@@ -6002,7 +6002,7 @@ dependencies = [
 
 [[package]]
 name = "whitestar-store"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "async-trait",
  "chrono",
@@ -6019,7 +6019,7 @@ dependencies = [
 
 [[package]]
 name = "whitestarcal"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "base64 0.22.1",
  "chrono",
