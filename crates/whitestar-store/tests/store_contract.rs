@@ -223,7 +223,7 @@ async fn fresh_database_is_migrated_and_seeded() {
     let h = harness().await;
     let info = h.store.info().await.unwrap();
     assert_eq!(info.backend, expected_backend());
-    assert_eq!(info.schema_version, 26);
+    assert_eq!(info.schema_version, 27);
     assert_eq!(info.asset_count, 0);
 
     let statuses = h
@@ -3522,6 +3522,120 @@ async fn lists_hold_contact_details_for_the_hover_cards() {
         .await
         .unwrap_err();
     assert!(err.to_string().contains("department contact"), "{err}");
+}
+
+#[tokio::test]
+async fn email_settings_mailings_and_the_log() {
+    use chrono::SubsecRound;
+    use whitestar_core::mail::*;
+    let h = harness().await;
+    let s = h.store.as_ref();
+
+    // Off until a server is set; the password is never shown, and kept unless changed.
+    assert_eq!(s.mail_server().await.unwrap(), None);
+    let input = MailSettingsInput {
+        host: Some("smtp.example.com".into()),
+        port: 587,
+        security: MailSecurity::Starttls,
+        username: Some("whitestar".into()),
+        password: Some("s3cret".into()),
+        clear_password: false,
+        from_address: Some("cal@example.com".into()),
+        from_name: Some("Calibration".into()),
+    };
+    let shown = s.update_mail_settings(&ctx(), input.clone()).await.unwrap();
+    assert!(shown.has_password);
+    let server = s.mail_server().await.unwrap().unwrap();
+    assert_eq!(
+        (server.host.as_str(), server.password.as_deref()),
+        ("smtp.example.com", Some("s3cret"))
+    );
+    s.update_mail_settings(
+        &ctx(),
+        MailSettingsInput {
+            password: None,
+            port: 25,
+            ..input.clone()
+        },
+    )
+    .await
+    .unwrap();
+    let server = s.mail_server().await.unwrap().unwrap();
+    assert_eq!(
+        (server.port, server.password.as_deref()),
+        (25, Some("s3cret"))
+    );
+    let audit = s.list_audit(&AuditFilter::default()).await.unwrap();
+    assert!(
+        audit
+            .iter()
+            .flat_map(|e| &e.changes)
+            .all(|c| c.new.as_deref() != Some("s3cret")),
+        "the password isn't audited"
+    );
+    // The app's ordinary settings don't carry any of it.
+    assert!(!format!("{:?}", s.settings().await.unwrap()).contains("s3cret"));
+
+    // One mailing per report: saving again replaces it.
+    let report = |frequency, day| MailingInput {
+        kind: MailingKind::Report,
+        report: Some("due".into()),
+        options: r#"{"within_days":30}"#.into(),
+        recipients: Recipients {
+            user_ids: vec![1],
+            owner_ids: vec![],
+            addresses: vec!["qa@example.com".into()],
+        },
+        frequency,
+        day,
+        is_active: true,
+    };
+    let first = s
+        .save_mailing(&ctx(), report(Frequency::Weekly, Some(1)))
+        .await
+        .unwrap();
+    let again = s
+        .save_mailing(&ctx(), report(Frequency::Weekly, Some(1)))
+        .await
+        .unwrap();
+    assert_eq!(first.id, again.id);
+    assert_eq!(again.scheduled_at, first.scheduled_at, "same schedule");
+    let moved = s
+        .save_mailing(&ctx(), report(Frequency::Monthly, Some(5)))
+        .await
+        .unwrap();
+    assert!(moved.scheduled_at > first.scheduled_at, "new schedule");
+    assert_eq!(moved.recipients.addresses, ["qa@example.com"]);
+    assert_eq!(s.list_mailings().await.unwrap().len(), 1);
+
+    // Only one copy of the app gets a mailing until its hold runs out.
+    let now = chrono::Utc::now();
+    let until = now + chrono::Duration::minutes(15);
+    assert!(s.claim_mailing(first.id, now, until).await.unwrap());
+    assert!(!s.claim_mailing(first.id, now, until).await.unwrap());
+    let later = until + chrono::Duration::seconds(1);
+    assert!(
+        s.claim_mailing(first.id, later, later + chrono::Duration::minutes(15))
+            .await
+            .unwrap()
+    );
+    s.mailing_sent(first.id, later).await.unwrap();
+    let sent = s.list_mailings().await.unwrap().remove(0);
+    assert_eq!(sent.last_sent_at, Some(later.trunc_subsecs(6)));
+    assert!(s.claim_mailing(first.id, later, until).await.unwrap());
+
+    let logged = s
+        .log_mail(NewMailLog {
+            mailing_id: Some(first.id),
+            subject: "Due and overdue".into(),
+            recipients: "qa@example.com".into(),
+            status: MailStatus::Failed,
+            error: Some("connection refused".into()),
+            sent_by: "admin@PC".into(),
+        })
+        .await
+        .unwrap();
+    assert_eq!(s.list_mail_log(10).await.unwrap(), [logged]);
 }
 
 #[tokio::test]

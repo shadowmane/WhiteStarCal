@@ -1177,7 +1177,11 @@ pub async fn create_calibration(
     input: CalibrationInput,
 ) -> CmdResult<CalibrationRecord> {
     let (store, me) = require(&state, Need::Editor).await?;
-    Ok(store.create_calibration(&ctx(&me, None), input).await?)
+    let record = store.create_calibration(&ctx(&me, None), input).await?;
+    if crate::mail::needs_oot_notice(None, &record) {
+        crate::mail::send_oot_notice(store.clone(), record.clone(), me);
+    }
+    Ok(record)
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -1189,9 +1193,14 @@ pub async fn update_calibration(
     reason: Option<String>,
 ) -> CmdResult<CalibrationRecord> {
     let (store, me) = require(&state, Need::Editor).await?;
-    Ok(store
+    let before = store.get_calibration(id).await?.condition_received;
+    let record = store
         .update_calibration(&ctx(&me, reason), id, expected_version, input)
-        .await?)
+        .await?;
+    if crate::mail::needs_oot_notice(Some(before), &record) {
+        crate::mail::send_oot_notice(store.clone(), record.clone(), me);
+    }
+    Ok(record)
 }
 
 /// Billing: records an outside vendor's invoice against its service records.

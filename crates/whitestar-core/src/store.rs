@@ -19,6 +19,10 @@ use crate::transfer::{DataSet, TableCount};
 use crate::{Id, Result};
 use chrono::{DateTime, NaiveDate, Utc};
 
+use crate::mail::{
+    MailLogEntry, MailServer, MailSettings, MailSettingsInput, Mailing, MailingInput, NewMailLog,
+};
+
 /// Persistence interface implemented once per database backend.
 ///
 /// Contract every implementation must honor (checked by `whitestar-store/tests/store_contract.rs`):
@@ -379,6 +383,28 @@ pub trait Store: Send + Sync {
         action: AuditAction,
         description: &str,
     ) -> Result<()>;
+    /// The mail server with its password, or `None` when email isn't set up.
+    async fn mail_server(&self) -> Result<Option<MailServer>>;
+    /// The mail server settings without the password, for administrators.
+    async fn mail_settings(&self) -> Result<MailSettings>;
+    async fn update_mail_settings(
+        &self,
+        ctx: &WriteContext,
+        input: MailSettingsInput,
+    ) -> Result<MailSettings>;
+    async fn list_mailings(&self) -> Result<Vec<Mailing>>;
+    /// Saves a report's or alert's recipients, options, and schedule (replacing the saved
+    /// one for the same report or alert).
+    async fn save_mailing(&self, ctx: &WriteContext, input: MailingInput) -> Result<Mailing>;
+    /// Takes a mailing for sending until `until`, unless another copy of the app holds it
+    /// past `now`. Returns whether this copy got it.
+    async fn claim_mailing(&self, id: Id, now: DateTime<Utc>, until: DateTime<Utc>)
+    -> Result<bool>;
+    /// Notes that a mailing went out at `at`, and lets go of it.
+    async fn mailing_sent(&self, id: Id, at: DateTime<Utc>) -> Result<()>;
+    async fn log_mail(&self, entry: NewMailLog) -> Result<MailLogEntry>;
+    /// The most recent emails, newest first.
+    async fn list_mail_log(&self, limit: i64) -> Result<Vec<MailLogEntry>>;
     /// Notes that this database was just backed up (the backup reminder counts from
     /// it), and audits it as an `Export` described by `description`. Returns the time.
     async fn record_backup(&self, ctx: &WriteContext, description: &str) -> Result<DateTime<Utc>>;

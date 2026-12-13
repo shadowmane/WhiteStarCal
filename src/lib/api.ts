@@ -4,6 +4,14 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import type { AppInfo } from "../bindings/AppInfo";
 import type { AppSettings } from "../bindings/AppSettings";
+import type { MailContent } from "../bindings/MailContent";
+import type { MailDirectory } from "../bindings/MailDirectory";
+import type { MailLogEntry } from "../bindings/MailLogEntry";
+import type { MailSettings } from "../bindings/MailSettings";
+import type { MailSettingsInput } from "../bindings/MailSettingsInput";
+import type { Mailing } from "../bindings/Mailing";
+import type { MailingInput } from "../bindings/MailingInput";
+import type { SendResult } from "../bindings/SendResult";
 import type { UserSession } from "../bindings/UserSession";
 import type { Asset } from "../bindings/Asset";
 import type { AssetFilter } from "../bindings/AssetFilter";
@@ -264,6 +272,18 @@ export const api = {
 
   // Reports
   exportXlsx: (path: string, sheets: ExportSheet[]) => call<void>("export_xlsx", { path, sheets }),
+
+  // Email
+  mailDirectory: () => call<MailDirectory>("mail_directory"),
+  getMailSettings: () => call<MailSettings>("get_mail_settings"),
+  saveMailSettings: (input: MailSettingsInput) => call<MailSettings>("save_mail_settings", { input }),
+  sendTestMail: (input: MailSettingsInput, to: string) => call<void>("send_test_mail", { input, to }),
+  listMailLog: () => call<MailLogEntry[]>("list_mail_log"),
+  listMailings: () => call<Mailing[]>("list_mailings"),
+  saveMailing: (input: MailingInput) => call<Mailing>("save_mailing", { input }),
+  sendMailingNow: (input: MailingInput, content: MailContent) => call<SendResult>("send_mailing_now", { input, content }),
+  claimDueMailings: () => call<Mailing[]>("claim_due_mailings"),
+  sendScheduledMailing: (id: number, content: MailContent) => call<SendResult>("send_scheduled_mailing", { id, content }),
 
   // Certificates
   getCertificateTemplate: () => call<CertificateTemplate>("get_certificate_template"),

@@ -125,6 +125,15 @@ fn sheet_name(title: &str, used: &mut Vec<String>) -> String {
 const HEADER_ROW: u32 = 3;
 
 pub fn write_workbook(path: &Path, sheets: &[ExportSheet]) -> Result<(), XlsxError> {
+    build_workbook(sheets)?.save(path)
+}
+
+/// The workbook as file contents, for attaching to an email.
+pub fn workbook_bytes(sheets: &[ExportSheet]) -> Result<Vec<u8>, XlsxError> {
+    build_workbook(sheets)?.save_to_buffer()
+}
+
+fn build_workbook(sheets: &[ExportSheet]) -> Result<Workbook, XlsxError> {
     let mut workbook = Workbook::new();
     let title_fmt = Format::new().set_bold().set_font_size(14);
     let subtitle_fmt = Format::new().set_italic().set_font_color(0x595959);
@@ -206,7 +215,7 @@ pub fn write_workbook(path: &Path, sheets: &[ExportSheet]) -> Result<(), XlsxErr
             ws.set_freeze_panes(HEADER_ROW + 1, 0)?;
         }
     }
-    workbook.save(path)
+    Ok(workbook)
 }
 
 /// Saves `sheets` as an Excel workbook at `path` (chosen by the person in a save dialog).

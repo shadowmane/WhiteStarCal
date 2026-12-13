@@ -12,6 +12,7 @@ import {
   LayoutDashboard,
   ListChecks,
   LogOut,
+  Mail,
   Moon,
   PackageCheck,
   ReceiptText,
@@ -36,6 +37,7 @@ import { useResetRequestCount } from "../lib/resetRequests";
 import { useTheme } from "../lib/theme";
 import { setNoticeDismissed, useAvailableUpdate, useNoticeDismissed } from "../lib/updates";
 import { useAsync } from "../lib/useAsync";
+import { sendScheduledMail } from "../lib/mail";
 import { AboutDialog } from "./AboutDialog";
 import { BackupReminderDialog } from "./BackupReminderDialog";
 import { ChangePasswordForm } from "./AuthScreens";
@@ -66,6 +68,7 @@ const ADMIN_NAV: NavItem[] = [
   { to: "/lists", label: "Lists", icon: ListChecks, need: "edit_records" },
   { to: "/users", label: "Users", icon: Users, need: "admin" },
   { to: "/audit", label: "Audit Log", icon: History, need: "admin" },
+  { to: "/email", label: "Email", icon: Mail, need: "admin" },
   { to: "/settings", label: "Settings", icon: Settings, need: "admin" },
 ];
 
@@ -264,6 +267,18 @@ export function AppShell() {
   const noticeDismissed = useNoticeDismissed();
   const version = useAsync(() => getVersion(), []);
   const [aboutOpen, setAboutOpen] = useState(false);
+
+  // Scheduled email goes out from whichever copy of the app is open with someone signed
+  // in; the database makes sure only one sends each. Checked now and every five minutes.
+  useEffect(() => {
+    const check = () => void sendScheduledMail().catch(() => undefined);
+    const first = window.setTimeout(check, 20_000);
+    const every = window.setInterval(check, 5 * 60_000);
+    return () => {
+      window.clearTimeout(first);
+      window.clearInterval(every);
+    };
+  }, []);
 
   // The organization's currency and date format, for every money and date display. Pages
   // wait for them so their dates don't change format a moment after they appear.

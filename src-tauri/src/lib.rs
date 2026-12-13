@@ -4,6 +4,7 @@ mod config;
 mod connection;
 mod export;
 mod files;
+mod mail;
 mod pdf_merge;
 mod state;
 
@@ -102,6 +103,16 @@ pub fn run() {
             connection::copy_database,
             connection::back_up_database,
             connection::backup_reminder,
+            mail::mail_directory,
+            mail::get_mail_settings,
+            mail::save_mail_settings,
+            mail::send_test_mail,
+            mail::list_mail_log,
+            mail::list_mailings,
+            mail::save_mailing,
+            mail::send_mailing_now,
+            mail::claim_due_mailings,
+            mail::send_scheduled_mailing,
             export::export_xlsx,
             certificates::get_certificate_template,
             certificates::update_certificate_template,

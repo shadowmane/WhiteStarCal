@@ -3,7 +3,7 @@
 import { Button, toast } from "@heroui/react";
 import { save } from "@tauri-apps/plugin-dialog";
 import { FileSpreadsheet, Printer } from "lucide-react";
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import type { ExportCell } from "../bindings/ExportCell";
 import { ApiError, api } from "../lib/api";
@@ -31,7 +31,16 @@ export function usePageStyle(css: string) {
   }, [css]);
 }
 
-export function ReportToolbar({ report, fileName }: { report: ReportTable; fileName: string }) {
+export function ReportToolbar({
+  report,
+  fileName,
+  extra,
+}: {
+  report: ReportTable;
+  fileName: string;
+  /** More buttons, before the others. */
+  extra?: ReactNode;
+}) {
   const [busy, setBusy] = useState(false);
 
   async function exportExcel() {
@@ -54,6 +63,7 @@ export function ReportToolbar({ report, fileName }: { report: ReportTable; fileN
 
   return (
     <div className="flex items-center gap-2 print:hidden">
+      {extra}
       <Button variant="secondary" isPending={busy} isDisabled={report.rows.length === 0} onPress={() => void exportExcel()}>
         <FileSpreadsheet className="size-4" /> Export to Excel
       </Button>

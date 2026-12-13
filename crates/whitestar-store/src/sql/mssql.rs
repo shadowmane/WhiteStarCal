@@ -382,6 +382,11 @@ const MIGRATIONS: &[(i64, &str, &str)] = &[
         "contact details",
         include_str!("../../migrations/mssql/0026_contact_details.sql"),
     ),
+    (
+        27,
+        "email",
+        include_str!("../../migrations/mssql/0027_email.sql"),
+    ),
 ];
 
 // Named before the app became White Star Calibration (it was PolarisCal). Existing

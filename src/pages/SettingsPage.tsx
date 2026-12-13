@@ -1,7 +1,9 @@
 import { Button, Card, Tabs, toast } from "@heroui/react";
 import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
-import { ArrowDownCircle, ArrowRightLeft, Database, DatabaseBackup, FolderOpen, RefreshCw } from "lucide-react";
+import { ArrowDownCircle, ArrowRightLeft, Database, DatabaseBackup, FolderOpen, RefreshCw, Send } from "lucide-react";
 import type { AppSettings } from "../bindings/AppSettings";
+import type { MailSecurity } from "../bindings/MailSecurity";
+import type { MailSettingsInput } from "../bindings/MailSettingsInput";
 import type { PasswordPolicy } from "../bindings/PasswordPolicy";
 import { type ReactNode, useEffect, useState } from "react";
 import { useSearchParams } from "react-router";
@@ -455,6 +457,207 @@ function BackupCard({ settings, onSaved }: { settings?: AppSettings; onSaved: ()
   );
 }
 
+const SECURITY_OPTIONS: { id: MailSecurity; label: string; port: number }[] = [
+  { id: "starttls", label: "STARTTLS (usually port 587)", port: 587 },
+  { id: "tls", label: "SSL/TLS (usually port 465)", port: 465 },
+  { id: "none", label: "None (an internal relay, usually port 25)", port: 25 },
+];
+
+function MailServerCard() {
+  const { user } = useAuth();
+  const saved = useAsync(() => api.getMailSettings(), []);
+  const [form, setForm] = useState<MailSettingsInput | null>(null);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState<"save" | "test" | null>(null);
+  const [testTo, setTestTo] = useState(user.email ?? "");
+  const [result, setResult] = useState<{ ok: boolean; text: string }>();
+  useEffect(() => {
+    const s = saved.data;
+    if (!s) return;
+    setForm({
+      host: s.host,
+      port: s.port,
+      security: s.security,
+      username: s.username,
+      password: null,
+      clear_password: false,
+      from_address: s.from_address,
+      from_name: s.from_name,
+    });
+  }, [saved.data]);
+
+  if (!form) {
+    return (
+      <Card>
+        <Card.Header>
+          <Card.Title>Email server</Card.Title>
+        </Card.Header>
+        <Card.Content>
+          {saved.error ? <ErrorAlert error={saved.error} onRetry={saved.reload} /> : <Loading />}
+        </Card.Content>
+      </Card>
+    );
+  }
+  const set = <K extends keyof MailSettingsInput>(key: K, value: MailSettingsInput[K]) => {
+    setForm((f) => (f ? { ...f, [key]: value } : f));
+    setErrors({});
+    setResult(undefined);
+  };
+  const hasPassword = !!saved.data?.has_password && !form.clear_password;
+
+  async function run(what: "save" | "test") {
+    if (!form) return;
+    setBusy(what);
+    setResult(undefined);
+    try {
+      if (what === "save") {
+        await api.saveMailSettings(form);
+        toast.success(form.host?.trim() ? "Email server saved" : "Email turned off");
+        saved.reload();
+      } else {
+        await api.sendTestMail(form, testTo);
+        setResult({
+          ok: true,
+          text: `Sent a test email to ${testTo}. Check that it arrived (and its spam folder).`,
+        });
+      }
+    } catch (e) {
+      const fields = fieldErrors(e);
+      if (Object.keys(fields).length) setErrors(fields);
+      else
+        setResult({
+          ok: false,
+          text: e instanceof ApiError ? e.message : String(e),
+        });
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <Card>
+      <Card.Header>
+        <Card.Title>Email server</Card.Title>
+        <Card.Description>
+          The SMTP server White Star Calibration sends reports and alerts through. Use an account made for it: its
+          password is kept in the database, so anyone who can read the database directly (or a backup) can read it.
+          Leave the server empty to turn email off.
+        </Card.Description>
+      </Card.Header>
+      <Card.Content className="flex flex-col gap-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-[1fr_8rem]">
+          <TextInput
+            label="Server"
+            value={form.host ?? ""}
+            onChange={(v) => set("host", v)}
+            error={errors.host}
+            placeholder="smtp.example.com"
+          />
+          <NumberInput
+            label="Port"
+            value={form.port}
+            onChange={(v) => set("port", v == null ? 0 : Math.trunc(v))}
+            minValue={1}
+            formatOptions={{ useGrouping: false }}
+            error={errors.port}
+          />
+        </div>
+        <SelectInput<MailSecurity>
+          label="Security"
+          value={form.security}
+          onChange={(v) => {
+            if (!v) return;
+            const known = SECURITY_OPTIONS.map((o) => o.port);
+            const port = SECURITY_OPTIONS.find((o) => o.id === v)!.port;
+            setForm((f) =>
+              f
+                ? {
+                    ...f,
+                    security: v,
+                    port: known.includes(f.port) ? port : f.port,
+                  }
+                : f,
+            );
+          }}
+          options={SECURITY_OPTIONS}
+          allowEmpty={false}
+        />
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <TextInput
+            label="Username"
+            value={form.username ?? ""}
+            onChange={(v) => set("username", v)}
+            description="Leave empty if the server doesn't ask for one."
+            autoComplete="off"
+          />
+          <TextInput
+            label="Password"
+            type="password"
+            value={form.password ?? ""}
+            onChange={(v) => set("password", v || null)}
+            placeholder={hasPassword ? "Saved; type to change" : ""}
+            autoComplete="new-password"
+            description={
+              hasPassword
+                ? undefined
+                : saved.data?.has_password
+                  ? "The saved password is removed when you save."
+                  : undefined
+            }
+          />
+        </div>
+        {saved.data?.has_password && !form.password && (
+          <div>
+            <Button size="sm" variant="tertiary" onPress={() => set("clear_password", !form.clear_password)}>
+              {form.clear_password ? "Keep the saved password" : "Remove the saved password"}
+            </Button>
+          </div>
+        )}
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <TextInput
+            label="Send from address"
+            type="email"
+            value={form.from_address ?? ""}
+            onChange={(v) => set("from_address", v)}
+            error={errors.from_address}
+            placeholder="calibration@example.com"
+          />
+          <TextInput
+            label="Send from name"
+            value={form.from_name ?? ""}
+            onChange={(v) => set("from_name", v)}
+            placeholder="White Star Calibration"
+          />
+        </div>
+        <div className="flex flex-wrap items-end gap-2 border-t border-separator pt-4">
+          <TextInput
+            label="Send a test email to"
+            type="email"
+            value={testTo}
+            onChange={setTestTo}
+            error={errors.to}
+            className="min-w-64 flex-1"
+          />
+          <Button
+            variant="secondary"
+            isPending={busy === "test"}
+            isDisabled={!!busy || !form.host?.trim() || !testTo.trim()}
+            onPress={() => void run("test")}
+          >
+            <Send className="size-4" /> Send test
+          </Button>
+        </div>
+        {result && <p className={`text-sm break-words ${result.ok ? "" : "text-danger"}`}>{result.text}</p>}
+      </Card.Content>
+      <Card.Footer>
+        <Button variant="secondary" isPending={busy === "save"} isDisabled={!!busy} onPress={() => void run("save")}>
+          Save
+        </Button>
+      </Card.Footer>
+    </Card>
+  );
+}
+
 function CurrencyCard({ settings, onSaved }: { settings?: AppSettings; onSaved: () => void }) {
   const { can } = useAuth();
   const isAdmin = can("admin");
@@ -836,7 +1039,12 @@ export function SettingsPage() {
                 <AttachmentsFolderCard settings={settings.data} onSaved={settings.reload} />
               </>
             }
-            right={<DateFormatCard settings={settings.data} onSaved={settings.reload} />}
+            right={
+              <>
+                <DateFormatCard settings={settings.data} onSaved={settings.reload} />
+                <MailServerCard />
+              </>
+            }
           />
         )}
 

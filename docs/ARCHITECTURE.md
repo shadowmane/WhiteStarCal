@@ -84,7 +84,7 @@ All of these live in `whitestar-core` so every backend applies them identically.
 
 * **Settings** (administrators only; the sidebar hides it from everyone else and the page refuses
   them) holds the organization's settings in four tabs: **Configuration** (currency, date format,
-  attachments folders), **Certificate Template**, **Database** (connection, copying data, backups, updates), and
+  attachments folders, email server), **Certificate Template**, **Database** (connection, copying data, backups, updates), and
   **Security** (idle lock, password rules). The open tab is kept in the address (`?tab=`).
 * **Preferences** (everyone, from the button under their name at the bottom of the sidebar) holds
   settings for the signed-in user alone. Today that's the theme, kept in the webview's local storage per
@@ -194,7 +194,7 @@ which may repeat), `TRUE`/`FALSE`, `LOWER()` for case-insensitive comparison, an
 
 | Backend | Driver | Schema | Windows login |
 |---|---|---|---|
-| SQLite | sqlx | `migrations/sqlite` (versions 1 to 26) | n/a (a file) |
+| SQLite | sqlx | `migrations/sqlite` (versions 1 to 27) | n/a (a file) |
 | PostgreSQL 12+ | sqlx | `migrations/postgres` (5 onward) | No. Use a database account; a blank password falls back to the user's `pgpass.conf`. |
 | MySQL 8 / MariaDB 10.5+ | sqlx | `migrations/mysql` (5 onward) | No. Use a database account. |
 | SQL Server 2016+ / Azure SQL | tiberius | `migrations/mssql` (5 onward), run by White Star Calibration's own migrator | **Yes** (SSPI: each person's own Windows account, no stored password) |
@@ -307,6 +307,39 @@ The **backup reminder** (`backup_reminder`, on by default; `backup_reminder_days
 1 to 3650) shows administrators a dialog after they sign in once that many days have passed since the
 last backup, or, when there hasn't been one, since the first account was set up. Its button opens the
 Database tab.
+
+## Email
+
+Schema 27. White Star Calibration sends email through an SMTP server an administrator enters in
+**Settings > Configuration** (server, port, STARTTLS / SSL/TLS / none, username, password, from
+address and name; `mail_*` keys in `app_settings`, kept apart from `AppSettings`, which every user
+reads). The password is stored in the database, so it should belong to an account made for this;
+it's never sent to the screen. **Send test** tries the settings as entered. Sending uses `lettre`
+with the same TLS library as the database drivers. Microsoft 365 and Gmail sign-in (OAuth) aren't
+supported yet; a relay or an app password works.
+
+What's sent is a **mailing** (`mailings`): one per report, plus two alerts, each with recipients
+(users, owners, and other addresses; anyone without an address is skipped) and a schedule
+(never, daily, weekly on a day, monthly on a day 1 to 28):
+
+* **Reports** (Technicians and Administrators): **Email...** on the Reports page sends the report on
+  screen as an Excel file and saves its filters, recipients, and schedule. Its preview shows the
+  email as sent: the message text is written on the screen (`reportContent`), and the backend
+  only adds the footer.
+* **Due reminders to owners** (Email page, administrators): each owner gets their own items due
+  within N days or overdue, listed in the message and attached.
+* **Out-of-tolerance notices** (Email page): when a service record is saved newly received out of
+  tolerance or inoperative, the backend emails the item's owner, its department's point of
+  contact, and the alert's recipients.
+
+There's no server to send scheduled mail, so every signed-in copy of the app checks every five
+minutes (`claim_due_mailings`): a mailing is due once its latest send time (6 AM local on its day)
+has passed since it was last sent or scheduled (`whitestar_core::mail::is_due`). A copy takes a due
+mailing by setting `claimed_until` (15 minutes) only if nobody else holds it, builds the report the
+way the Reports page does (`src/lib/mail.ts`), and hands it to `send_scheduled_mailing`, which
+looks up the recipients from the saved mailing (never from the screen). A failed send is retried
+when the hold runs out. If no copy is open on the day, it goes out when one next is. Every email
+sent or tried is logged (`mail_log`) and listed on the Email page.
 
 ## Service records and currency
 

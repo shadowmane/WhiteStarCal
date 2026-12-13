@@ -9,6 +9,7 @@ pub mod audit;
 pub mod auth;
 pub mod certificate;
 pub mod error;
+pub mod mail;
 pub mod model;
 pub mod schedule;
 pub mod store;

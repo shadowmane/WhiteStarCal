@@ -1,14 +1,18 @@
 import { Button, ToggleButton, ToggleButtonGroup } from "@heroui/react";
-import { ArrowLeft, Tags } from "lucide-react";
+import { ArrowLeft, Mail, Tags } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
 import { ErrorAlert, Loading, PageHeader } from "../components/common";
 import { DateInput, SelectInput, ToggleSwitch } from "../components/fields";
 import { ReportBody, ReportToolbar } from "../components/ReportView";
+import { EmailReportDialog } from "../components/MailForms";
+import { useAuth } from "../lib/auth";
+import type { ReportOptions } from "../lib/mail";
 import { api } from "../lib/api";
 import { lookupOptions, useLookups } from "../lib/lookups";
 import {
   addDays,
+  daysBetween,
   dueReport,
   historyReport,
   invoicedReport,
@@ -121,6 +125,20 @@ export function ReportsPage() {
 
   const meta = REPORTS.find((r) => r.id === report)!;
   const error = assets.error ?? calibrations.error;
+  const { can } = useAuth();
+  const [emailing, setEmailing] = useState(false);
+  // The filters on screen, saved with the report's email.
+  const emailOptions: ReportOptions = {
+    within_days: withinDays,
+    location_id: locationId,
+    department_id: departmentId,
+    owner_id: ownerId,
+    oot_days: from && to ? Math.max(1, daysBetween(from, to)) : 365,
+    include_archived: includeArchived,
+    provider_id: providerId,
+    year,
+    this_year: year === new Date().getFullYear(),
+  };
 
   return (
     <>
@@ -151,7 +169,26 @@ export function ReportsPage() {
               </ToggleButton>
             ))}
           </ToggleButtonGroup>
-          {table && <ReportToolbar report={table} fileName={meta.label} />}
+          {table && (
+            <ReportToolbar
+              report={table}
+              fileName={meta.label}
+              extra={
+                can("edit_records") && (
+                  <Button variant="secondary" onPress={() => setEmailing(true)}>
+                    <Mail className="size-4" /> Email…
+                  </Button>
+                )
+              }
+            />
+          )}
+          <EmailReportDialog
+            isOpen={emailing}
+            onOpenChange={setEmailing}
+            report={report}
+            options={emailOptions}
+            table={table}
+          />
         </div>
 
         <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">

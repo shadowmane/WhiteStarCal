@@ -20,6 +20,10 @@ use whitestar_core::certificate::{
     Certificate, CertificateDetails, CertificateFilter, CertificateKind, CertificateSigner,
     CertificateSummary, CertificateTemplate, check_image,
 };
+use whitestar_core::mail::{
+    Frequency, MailLogEntry, MailSecurity, MailServer, MailSettings, MailSettingsInput, Mailing,
+    MailingInput, MailingKind, NewMailLog,
+};
 use whitestar_core::model::{
     AppSettings, Asset, AssetFilter, AssetInput, AssetKind, Attachment, AttachmentFilter,
     AuditAction, AuditEntity, CalInterval, CalibratedBy, CalibrationFilter, CalibrationInput,
@@ -763,6 +767,102 @@ async fn prepare_service(
     }
     let interval = interval_from(&row)?;
     Ok(interval.and_then(|i| add_interval(input.cal_date, i)))
+}
+
+// ---------------------------------------------------------------------------
+// Email
+// ---------------------------------------------------------------------------
+
+/// The `mail_*` rows of `app_settings`.
+async fn mail_values(conn: &mut Conn) -> Result<Vec<(String, String)>> {
+    conn.fetch_all(
+        "SELECT setting_key, setting_value FROM app_settings WHERE setting_key LIKE 'mail!_%' ESCAPE '!'",
+        params![],
+    )
+    .await?
+    .iter()
+    .map(|r| Ok((r.get("setting_key")?, r.get("setting_value")?)))
+    .collect()
+}
+
+fn mail_settings_from(values: &[(String, String)]) -> MailSettings {
+    let value = |key: &str| {
+        values
+            .iter()
+            .find(|(k, _)| k == key)
+            .map(|(_, v)| v.clone())
+            .filter(|v| !v.is_empty())
+    };
+    MailSettings {
+        host: value("mail_host"),
+        port: value("mail_port")
+            .and_then(|p| p.parse().ok())
+            .unwrap_or(MailSettings::DEFAULT_PORT),
+        security: value("mail_security")
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(MailSecurity::Starttls),
+        username: value("mail_username"),
+        has_password: value("mail_password").is_some(),
+        from_address: value("mail_from_address"),
+        from_name: value("mail_from_name"),
+    }
+}
+
+/// Sets one `app_settings` value, adding the row if it's new.
+async fn upsert_setting(conn: &mut Conn, key: &str, value: &str, at: DateTime<Utc>) -> Result<()> {
+    let exists = conn
+        .fetch_optional(
+            "SELECT 1 AS n FROM app_settings WHERE setting_key = ?1",
+            params![key],
+        )
+        .await?
+        .is_some();
+    let sql = if exists {
+        "UPDATE app_settings SET setting_value = ?2, updated_at = ?3 WHERE setting_key = ?1"
+    } else {
+        "INSERT INTO app_settings (setting_key, setting_value, updated_at) VALUES (?1, ?2, ?3)"
+    };
+    conn.execute(sql, params![key, value, at]).await?;
+    Ok(())
+}
+
+const MAILING_SELECT: &str =
+    "SELECT id, kind, report, options, recipients, frequency, day, is_active,
+                                     scheduled_at, last_sent_at, updated_at
+                              FROM mailings";
+
+fn map_mailing(row: &Row) -> Result<Mailing> {
+    let recipients: String = row.get("recipients")?;
+    let day: Option<i64> = row.get("day")?;
+    Ok(Mailing {
+        id: row.get("id")?,
+        kind: row.get::<String>("kind")?.parse()?,
+        report: row.get("report")?,
+        options: row.get("options")?,
+        recipients: serde_json::from_str(&recipients).unwrap_or_default(),
+        frequency: row.get::<String>("frequency")?.parse()?,
+        day: day.and_then(|d| u32::try_from(d).ok()),
+        is_active: row.get("is_active")?,
+        scheduled_at: row.get("scheduled_at")?,
+        last_sent_at: row.get("last_sent_at")?,
+        updated_at: row.get("updated_at")?,
+    })
+}
+
+const MAIL_LOG_SELECT: &str =
+    "SELECT id, sent_at, mailing_id, subject, recipients, status, error, sent_by FROM mail_log";
+
+fn map_mail_log(row: &Row) -> Result<MailLogEntry> {
+    Ok(MailLogEntry {
+        id: row.get("id")?,
+        sent_at: row.get("sent_at")?,
+        mailing_id: row.get("mailing_id")?,
+        subject: row.get("subject")?,
+        recipients: row.get("recipients")?,
+        status: row.get::<String>("status")?.parse()?,
+        error: row.get("error")?,
+        sent_by: row.get("sent_by")?,
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -4720,23 +4820,338 @@ impl Store for SqlStore {
         write_audit(&mut self.conn().await?, entry).await
     }
 
+    // --- Email ------------------------------------------------------------------
+
+    async fn mail_server(&self) -> Result<Option<MailServer>> {
+        let values = mail_values(&mut self.conn().await?).await?;
+        let value = |key: &str| {
+            values
+                .iter()
+                .find(|(k, _)| k == key)
+                .map(|(_, v)| v.clone())
+        };
+        let Some(host) = value("mail_host").filter(|h| !h.is_empty()) else {
+            return Ok(None);
+        };
+        let Some(from_address) = value("mail_from_address").filter(|a| !a.is_empty()) else {
+            return Ok(None);
+        };
+        Ok(Some(MailServer {
+            host,
+            port: value("mail_port")
+                .and_then(|p| p.parse().ok())
+                .unwrap_or(MailSettings::DEFAULT_PORT),
+            security: value("mail_security")
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(MailSecurity::Starttls),
+            username: value("mail_username").filter(|v| !v.is_empty()),
+            password: value("mail_password").filter(|v| !v.is_empty()),
+            from_address,
+            from_name: value("mail_from_name").filter(|v| !v.is_empty()),
+        }))
+    }
+
+    async fn mail_settings(&self) -> Result<MailSettings> {
+        let values = mail_values(&mut self.conn().await?).await?;
+        Ok(mail_settings_from(&values))
+    }
+
+    async fn update_mail_settings(
+        &self,
+        ctx: &WriteContext,
+        mut input: MailSettingsInput,
+    ) -> Result<MailSettings> {
+        input.normalize()?;
+        let mut tx = self.begin().await?;
+        let before = mail_settings_from(&mail_values(&mut tx).await?);
+        let mut pairs = vec![
+            ("mail_host", input.host.clone().unwrap_or_default()),
+            ("mail_port", input.port.to_string()),
+            ("mail_security", input.security.as_str().to_string()),
+            ("mail_username", input.username.clone().unwrap_or_default()),
+            (
+                "mail_from_address",
+                input.from_address.clone().unwrap_or_default(),
+            ),
+            (
+                "mail_from_name",
+                input.from_name.clone().unwrap_or_default(),
+            ),
+        ];
+        let password_changed = input.clear_password || input.password.is_some();
+        if password_changed {
+            pairs.push(("mail_password", input.password.clone().unwrap_or_default()));
+        }
+        let at = now();
+        for (key, value) in pairs {
+            upsert_setting(&mut tx, key, &value, at).await?;
+        }
+        let after = mail_settings_from(&mail_values(&mut tx).await?);
+        let text = |v: &Option<String>| v.clone();
+        let mut changes = Vec::new();
+        for (field, old, new) in [
+            ("Mail server", text(&before.host), text(&after.host)),
+            (
+                "Mail port",
+                Some(before.port.to_string()),
+                Some(after.port.to_string()),
+            ),
+            (
+                "Mail security",
+                Some(before.security.to_string()),
+                Some(after.security.to_string()),
+            ),
+            (
+                "Mail username",
+                text(&before.username),
+                text(&after.username),
+            ),
+            (
+                "Send from",
+                text(&before.from_address),
+                text(&after.from_address),
+            ),
+            (
+                "Send from name",
+                text(&before.from_name),
+                text(&after.from_name),
+            ),
+        ] {
+            if old != new {
+                changes.push(FieldChange {
+                    field: field.into(),
+                    old,
+                    new,
+                });
+            }
+        }
+        if password_changed {
+            changes.push(FieldChange {
+                field: "Mail password".into(),
+                old: None,
+                new: Some(
+                    if after.has_password {
+                        "Changed"
+                    } else {
+                        "Removed"
+                    }
+                    .into(),
+                ),
+            });
+        }
+        if !changes.is_empty() {
+            write_audit(
+                &mut tx,
+                NewAuditEntry::by(ctx, AuditAction::Update, AuditEntity::Settings).changes(changes),
+            )
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(after)
+    }
+
+    async fn list_mailings(&self) -> Result<Vec<Mailing>> {
+        self.conn()
+            .await?
+            .fetch_all(&format!("{MAILING_SELECT} ORDER BY id"), params![])
+            .await?
+            .iter()
+            .map(map_mailing)
+            .collect()
+    }
+
+    async fn save_mailing(&self, ctx: &WriteContext, mut input: MailingInput) -> Result<Mailing> {
+        input.normalize()?;
+        let slot = match (&input.kind, &input.report) {
+            (MailingKind::Report, Some(r)) => format!("report:{r}"),
+            (kind, _) => kind.as_str().to_string(),
+        };
+        let recipients =
+            serde_json::to_string(&input.recipients).map_err(|e| Error::Database(e.to_string()))?;
+        let at = now();
+        let mut tx = self.begin().await?;
+        let before = tx
+            .fetch_optional(&format!("{MAILING_SELECT} WHERE slot = ?1"), params![&slot])
+            .await?
+            .map(|r| map_mailing(&r))
+            .transpose()?;
+        let id = match &before {
+            Some(b) => {
+                // A new schedule doesn't send for times before it.
+                let rescheduled = b.frequency != input.frequency
+                    || b.day != input.day
+                    || (!b.is_active && input.is_active);
+                tx.execute(
+                    "UPDATE mailings SET options = ?2, recipients = ?3, frequency = ?4, day = ?5,
+                                         is_active = ?6, updated_at = ?7,
+                                         scheduled_at = CASE WHEN ?8 = TRUE THEN ?7 ELSE scheduled_at END
+                     WHERE id = ?1",
+                    params![
+                        b.id,
+                        &input.options,
+                        &recipients,
+                        input.frequency.as_str(),
+                        input.day,
+                        input.is_active,
+                        at,
+                        rescheduled
+                    ],
+                )
+                .await?;
+                b.id
+            }
+            None => {
+                tx.insert(
+                    "INSERT INTO mailings (slot, kind, report, options, recipients, frequency, day,
+                                           is_active, scheduled_at, created_at, updated_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9, ?9)",
+                    params![
+                        &slot,
+                        input.kind.as_str(),
+                        &input.report,
+                        &input.options,
+                        &recipients,
+                        input.frequency.as_str(),
+                        input.day,
+                        input.is_active,
+                        at
+                    ],
+                )
+                .await?
+            }
+        };
+        let after = map_mailing(
+            &tx.fetch_optional(&format!("{MAILING_SELECT} WHERE id = ?1"), params![id])
+                .await?
+                .ok_or(Error::NotFound {
+                    entity: "mailing",
+                    id,
+                })?,
+        )?;
+        let snapshot = |m: Option<&Mailing>| -> Vec<(&'static str, Option<String>)> {
+            vec![
+                (
+                    "Recipients",
+                    m.map(|m| {
+                        format!(
+                            "{} users, {} owners, {} other addresses",
+                            m.recipients.user_ids.len(),
+                            m.recipients.owner_ids.len(),
+                            m.recipients.addresses.len()
+                        )
+                    }),
+                ),
+                (
+                    "Sent",
+                    m.map(|m| match (m.frequency, m.day) {
+                        (Frequency::Weekly, Some(d)) => format!("weekly (day {d})"),
+                        (Frequency::Monthly, Some(d)) => format!("monthly (day {d})"),
+                        (f, _) => f.to_string(),
+                    }),
+                ),
+                (
+                    "On",
+                    m.map(|m| if m.is_active { "Yes" } else { "No" }.to_string()),
+                ),
+                ("Options", m.map(|m| m.options.clone())),
+            ]
+        };
+        let changes: Vec<FieldChange> = snapshot(before.as_ref())
+            .into_iter()
+            .zip(snapshot(Some(&after)))
+            .filter(|((_, old), (_, new))| old != new)
+            .map(|((field, old), (_, new))| FieldChange {
+                field: format!("Email {slot}: {field}"),
+                old,
+                new,
+            })
+            .collect();
+        if !changes.is_empty() {
+            write_audit(
+                &mut tx,
+                NewAuditEntry::by(ctx, AuditAction::Update, AuditEntity::Settings).changes(changes),
+            )
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(after)
+    }
+
+    async fn claim_mailing(
+        &self,
+        id: Id,
+        now: DateTime<Utc>,
+        until: DateTime<Utc>,
+    ) -> Result<bool> {
+        let changed = self
+            .conn()
+            .await?
+            .execute(
+                "UPDATE mailings SET claimed_until = ?2
+                 WHERE id = ?1 AND (claimed_until IS NULL OR claimed_until < ?3)",
+                params![id, until.trunc_subsecs(6), now.trunc_subsecs(6)],
+            )
+            .await?;
+        Ok(changed == 1)
+    }
+
+    async fn mailing_sent(&self, id: Id, at: DateTime<Utc>) -> Result<()> {
+        self.conn()
+            .await?
+            .execute(
+                "UPDATE mailings SET last_sent_at = ?2, claimed_until = NULL WHERE id = ?1",
+                params![id, at.trunc_subsecs(6)],
+            )
+            .await?;
+        Ok(())
+    }
+
+    async fn log_mail(&self, entry: NewMailLog) -> Result<MailLogEntry> {
+        let mut conn = self.conn().await?;
+        let clip = |s: &str, n: usize| s.chars().take(n).collect::<String>();
+        let id = conn
+            .insert(
+                "INSERT INTO mail_log (sent_at, mailing_id, subject, recipients, status, error, sent_by)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![
+                    now(),
+                    entry.mailing_id,
+                    clip(&entry.subject, 500),
+                    clip(&entry.recipients, 4000),
+                    entry.status.as_str(),
+                    entry.error.as_deref().map(|e| clip(e, 2000)),
+                    clip(&entry.sent_by, 200)
+                ],
+            )
+            .await?;
+        let row = conn
+            .fetch_optional(&format!("{MAIL_LOG_SELECT} WHERE id = ?1"), params![id])
+            .await?
+            .ok_or(Error::NotFound {
+                entity: "mail log entry",
+                id,
+            })?;
+        map_mail_log(&row)
+    }
+
+    async fn list_mail_log(&self, limit: i64) -> Result<Vec<MailLogEntry>> {
+        let sql = format!(
+            "{MAIL_LOG_SELECT} ORDER BY id DESC {}",
+            self.dialect().limit("?1")
+        );
+        self.conn()
+            .await?
+            .fetch_all(&sql, params![limit])
+            .await?
+            .iter()
+            .map(map_mail_log)
+            .collect()
+    }
+
     async fn record_backup(&self, ctx: &WriteContext, description: &str) -> Result<DateTime<Utc>> {
         let at = now();
         let mut tx = self.begin().await?;
-        let exists = tx
-            .fetch_optional(
-                "SELECT 1 AS n FROM app_settings WHERE setting_key = ?1",
-                params!["last_backup_at"],
-            )
-            .await?
-            .is_some();
-        let sql = if exists {
-            "UPDATE app_settings SET setting_value = ?2, updated_at = ?3 WHERE setting_key = ?1"
-        } else {
-            "INSERT INTO app_settings (setting_key, setting_value, updated_at) VALUES (?1, ?2, ?3)"
-        };
-        tx.execute(sql, params!["last_backup_at", at.to_rfc3339(), at])
-            .await?;
+        upsert_setting(&mut tx, "last_backup_at", &at.to_rfc3339(), at).await?;
         let mut entry = NewAuditEntry::by(ctx, AuditAction::Export, AuditEntity::Database);
         entry.entity_label = Some(description.chars().take(500).collect());
         write_audit(&mut tx, entry).await?;
