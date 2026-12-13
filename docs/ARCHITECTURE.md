@@ -80,6 +80,16 @@ All of these live in `whitestar-core` so every backend applies them identically.
   of silently overwriting.
 * **No hard deletes**: assets and records are archived; list entries and user accounts are deactivated.
 
+## Settings and Preferences
+
+* **Settings** (administrators only; the sidebar hides it from everyone else and the page refuses
+  them) holds the organization's settings in four tabs: **Configuration** (currency, date format,
+  attachments folders), **Certificate Template**, **Database** (connection, copying data, updates), and
+  **Security** (idle lock, password rules). The open tab is kept in the address (`?tab=`).
+* **Preferences** (everyone, from the button under their name at the bottom of the sidebar) holds
+  settings for the signed-in user alone. Today that's the theme, kept in the webview's local storage per
+  user on each computer (`heroui-theme:user:<id>`); the sign-in screens use the last theme chosen there.
+
 ## Users, roles, and the audit trail
 
 * **First run**: when the database has no accounts, the app shows a setup screen that creates the
@@ -90,14 +100,14 @@ All of these live in `whitestar-core` so every backend applies them identically.
   |---|---|
   | Administrator | Everything: users, pick lists, settings, the full audit log |
   | Technician | Create, edit, and archive Instruments, Systems, and Calibration Records; add list entries |
-  | Viewer | Read records, change nothing. The Lists page is hidden; Settings sections they can't change show a red lock |
+  | Viewer | Read records, change nothing. The Lists, Users, Audit Log, and Settings pages are hidden; Preferences is theirs |
 
   The UI hides what a role can't do, but every Tauri command checks the role itself
   (`require` in `src-tauri/src/commands.rs`), so hiding is never the protection.
 * **Passwords** are hashed with Argon2id (random salt per hash). Admins can force a change at next
   sign-in; new accounts default to that. A failed sign-in takes the same time whether or not the
   username exists.
-* **Password rules** (`PasswordPolicy`, Settings > Administration, stored in `app_settings`): a minimum
+* **Password rules** (`PasswordPolicy`, Settings > Security, stored in `app_settings`): a minimum
   length (8 to 128, default 10), optionally a capital letter, a number, and a special character (not a
   letter, number, or space), never the username, and optionally an expiry in days. Every new password
   is checked (new accounts, resets, changes); existing ones aren't. `users.password_changed_at` is
@@ -148,7 +158,7 @@ All of these live in `whitestar-core` so every backend applies them identically.
 
 ## Attachments
 
-* An administrator sets the **attachments folders** in Settings, ideally network shares such as
+* An administrator sets the **attachments folders** in Settings > Configuration, ideally network shares such as
   `\\server\share\WhiteStarCal` that every user reaches by the same path: one for calibration
   certificates (`attachments_root`, required before anything can be attached) and optional ones for
   photos, service manuals, and other documents (documents and files of type Other). A type without
@@ -240,7 +250,7 @@ SQLite database in the same folder:
 }
 ```
 
-Administrators change it from **Settings > Database connection**, or before signing in from the
+Administrators change it from **Settings > Database > Database connection**, or before signing in from the
 connection button in the top-left corner of the sign-in screens. There, if the current database
 works and has accounts, an administrator of it enters their username and password first
 (`unlock_connection_settings`, which unlocks the settings for 10 minutes without starting a session;
@@ -276,7 +286,7 @@ If the database can't be opened, the app still starts and shows the problem with
 
 ## Copying data between databases
 
-**Settings > Copy data to another database** (administrators) copies every table, ids included, into
+**Settings > Database > Copy data to another database** (administrators) copies every table, ids included, into
 a new, empty database of any type: users with their password hashes, items, calibration records,
 file records, lists, settings, and the whole audit trail. It runs in one transaction on the target,
 refuses a target that already holds data, verifies each table's row count, and records the copy in

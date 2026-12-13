@@ -16,6 +16,7 @@ import {
   PackageCheck,
   ReceiptText,
   Settings,
+  SlidersHorizontal,
   Sparkle,
   Sun,
   Users,
@@ -64,7 +65,7 @@ const ADMIN_NAV: NavItem[] = [
   { to: "/lists", label: "Lists", icon: ListChecks, need: "edit_records" },
   { to: "/users", label: "Users", icon: Users, need: "admin" },
   { to: "/audit", label: "Audit Log", icon: History, need: "admin" },
-  { to: "/settings", label: "Settings", icon: Settings },
+  { to: "/settings", label: "Settings", icon: Settings, need: "admin" },
 ];
 
 function initials(name: string): string {
@@ -86,6 +87,20 @@ function UserPanel() {
           <div className="truncate text-[11px] text-muted">{roleMeta[user.role].label}</div>
         </div>
       </div>
+      <NavLink
+        to="/preferences"
+        className={({ isActive }) =>
+          [
+            "flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm transition-colors",
+            "outline-none focus-visible:ring-2 focus-visible:ring-accent",
+            isActive
+              ? "bg-accent-soft font-medium text-accent-soft-foreground"
+              : "text-foreground/80 hover:bg-default hover:text-foreground",
+          ].join(" ")
+        }
+      >
+        <SlidersHorizontal className="size-4" /> Preferences
+      </NavLink>
       <div className="grid grid-cols-2 gap-1">
         <Button
           size="sm"
@@ -171,17 +186,30 @@ function NavSection({ title, items }: { title?: string; items: NavItem[] }) {
 /** The database connection, with the same light as the sign-in screens. */
 function SidebarConnection() {
   const { status, error } = useConnectionStatus();
+  const { can } = useAuth();
+  const content = (
+    <>
+      <ConnectionLight status={status} error={error} />
+      <Database className="size-3.5 shrink-0" />
+      <span className="truncate">{connectionLabel(status, error)}</span>
+    </>
+  );
   return (
     <Tooltip delay={300}>
       <Tooltip.Trigger>
-        <NavLink
-          to="/settings?tab=administration"
-          className="flex min-w-0 items-center gap-2 rounded-lg px-3 py-2 text-xs text-muted hover:bg-default"
-        >
-          <ConnectionLight status={status} error={error} />
-          <Database className="size-3.5 shrink-0" />
-          <span className="truncate">{connectionLabel(status, error)}</span>
-        </NavLink>
+        {/* Administrators go to the connection settings; for everyone else it's just the status. */}
+        {can("admin") ? (
+          <NavLink
+            to="/settings?tab=database"
+            className="flex min-w-0 items-center gap-2 rounded-lg px-3 py-2 text-xs text-muted hover:bg-default"
+          >
+            {content}
+          </NavLink>
+        ) : (
+          <span tabIndex={0} className="flex min-w-0 items-center gap-2 rounded-lg px-3 py-2 text-xs text-muted">
+            {content}
+          </span>
+        )}
       </Tooltip.Trigger>
       <Tooltip.Content placement="right">
         <ConnectionDetails status={status} error={error} />
@@ -290,7 +318,7 @@ export function AppShell() {
         </div>
 
         <NavSection items={mainNav} />
-        <NavSection title="Administration" items={adminNav} />
+        {adminNav.length > 0 && <NavSection title="Administration" items={adminNav} />}
 
         {update && noticeDismissed && (
           <button

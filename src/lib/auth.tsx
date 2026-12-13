@@ -15,6 +15,7 @@ import {
 import { UpdateNotice } from "../components/UpdateNotice";
 import { ApiError, AUTH_CHANGED_EVENT, api } from "./api";
 import { setPasswordPolicy } from "./password";
+import { useThemeFor } from "./theme";
 import { can as roleCan, type Permission } from "./permissions";
 
 interface AuthContextValue {
@@ -118,6 +119,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const lockNow = useCallback(() => void refresh(), [refresh]);
   const user = status?.user ?? null;
+  useThemeFor(user?.id ?? null);
   const signedIn = !!user && !user.must_change_password;
   useIdleLock(signedIn && !status?.locked, status?.idle_lock_minutes ?? 15, lockNow);
 

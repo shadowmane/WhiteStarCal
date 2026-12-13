@@ -17,6 +17,7 @@ import { BillingPage } from "./pages/BillingPage";
 import { InventoryPage } from "./pages/InventoryPage";
 import { ListsPage } from "./pages/ListsPage";
 import { ReservationsPage } from "./pages/ReservationsPage";
+import { PreferencesPage } from "./pages/PreferencesPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { HistoryReportPage, ReportsPage } from "./pages/ReportsPage";
 import { LabelsPage } from "./pages/LabelsPage";
@@ -44,6 +45,7 @@ const router = createHashRouter([
       { path: "users", element: <UsersPage /> },
       { path: "audit", element: <AuditPage /> },
       { path: "settings", element: <SettingsPage /> },
+      { path: "preferences", element: <PreferencesPage /> },
       { path: "billing", element: <BillingPage /> },
       { path: "reports", element: <ReportsPage /> },
       { path: "reports/labels", element: <LabelsPage /> },

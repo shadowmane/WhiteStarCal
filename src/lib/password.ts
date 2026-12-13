@@ -1,4 +1,4 @@
-// The organization's password rules (Settings > Administration), so every password form
+// The organization's password rules (Settings > Security), so every password form
 // can describe them and check a new password before sending it. The backend checks the
 // same rules (`PasswordPolicy` in whitestar-core); its message wins if they ever differ.
 

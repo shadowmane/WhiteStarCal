@@ -1,6 +1,6 @@
-import { Button, Card, Tabs, toast, ToggleButton, ToggleButtonGroup } from "@heroui/react";
+import { Button, Card, Tabs, toast } from "@heroui/react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import { ArrowDownCircle, ArrowRightLeft, Database, FolderOpen, Monitor, Moon, RefreshCw, Sun } from "lucide-react";
+import { ArrowDownCircle, ArrowRightLeft, Database, FolderOpen, RefreshCw } from "lucide-react";
 import type { AppSettings } from "../bindings/AppSettings";
 import type { PasswordPolicy } from "../bindings/PasswordPolicy";
 import { type ReactNode, useEffect, useState } from "react";
@@ -19,7 +19,6 @@ import { useAuth } from "../lib/auth";
 import { fieldErrors } from "../lib/forms";
 import { describePasswordRules } from "../lib/password";
 import { roleMeta } from "../lib/permissions";
-import { type ThemeChoice, useTheme } from "../lib/theme";
 import { EXAMPLE_SHARE, onWindows } from "../lib/platform";
 
 function SecurityCard({ settings, onSaved }: { settings?: AppSettings; onSaved: () => void }) {
@@ -628,7 +627,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-const SETTINGS_TABS = ["appearance", "certificate", "administration"] as const;
+const SETTINGS_TABS = ["configuration", "certificate", "database", "security"] as const;
 
 /**
  * Side by side when the page has room for both (e.g. the window maximized), stacked
@@ -644,17 +643,21 @@ function SettingsColumns({ left, right }: { left: ReactNode; right: ReactNode })
   );
 }
 
+/** The organization's settings, for administrators. Each user's own are on Preferences. */
 export function SettingsPage() {
-  const { data, error, loading, reload } = useAsync(() => api.appInfo(), []);
-  const { theme, setTheme } = useTheme();
-  const settings = useAsync(() => api.getSettings(), []);
   const { can, refresh } = useAuth();
   const isAdmin = can("admin");
+  const { data, error, loading, reload } = useAsync(() => api.appInfo(), []);
+  const settings = useAsync(() => api.getSettings(), []);
   const [dialog, setDialog] = useState<"connection" | "copy" | null>(null);
   const connection = useAsync(() => (isAdmin ? api.getConnectionSettings() : Promise.resolve(null)), [isAdmin]);
   // The open tab is kept in the address, so going back to Settings returns to it.
   const [params, setParams] = useSearchParams();
-  const tab = SETTINGS_TABS.find((t) => t === params.get("tab")) ?? "appearance";
+  const tab = SETTINGS_TABS.find((t) => t === params.get("tab")) ?? "configuration";
+
+  if (!isAdmin) {
+    return <ErrorAlert error={{ kind: "forbidden", message: "Only administrators can change settings. Your own are on Preferences." }} />;
+  }
 
   return (
     <>
@@ -664,60 +667,38 @@ export function SettingsPage() {
 
       {/* In a flex row so the tabs take only the width they need. */}
       <div className="mb-6 flex">
-      <Tabs selectedKey={tab} onSelectionChange={(k) => setParams({ tab: String(k) }, { replace: true })}>
-        <Tabs.ListContainer>
-          <Tabs.List aria-label="Settings sections" className="*:whitespace-nowrap">
-            <Tabs.Tab id="appearance">
-              Appearance
-              <Tabs.Indicator />
-            </Tabs.Tab>
-            <Tabs.Tab id="certificate">
-              Certificate Template
-              <Tabs.Indicator />
-            </Tabs.Tab>
-            <Tabs.Tab id="administration">
-              Administration
-              <Tabs.Indicator />
-            </Tabs.Tab>
-          </Tabs.List>
-        </Tabs.ListContainer>
-      </Tabs>
+        <Tabs selectedKey={tab} onSelectionChange={(k) => setParams({ tab: String(k) }, { replace: true })}>
+          <Tabs.ListContainer>
+            <Tabs.List aria-label="Settings sections" className="*:whitespace-nowrap">
+              <Tabs.Tab id="configuration">
+                Configuration
+                <Tabs.Indicator />
+              </Tabs.Tab>
+              <Tabs.Tab id="certificate">
+                Certificate Template
+                <Tabs.Indicator />
+              </Tabs.Tab>
+              <Tabs.Tab id="database">
+                Database
+                <Tabs.Indicator />
+              </Tabs.Tab>
+              <Tabs.Tab id="security">
+                Security
+                <Tabs.Indicator />
+              </Tabs.Tab>
+            </Tabs.List>
+          </Tabs.ListContainer>
+        </Tabs>
       </div>
 
       {/* The certificate template has a preview beside it, so it gets the full width. */}
       <div className={tab === "certificate" ? "" : "@container"}>
-        {tab === "appearance" && (
+        {tab === "configuration" && (
           <SettingsColumns
             left={
               <>
-            <Card>
-              <Card.Header>
-                <Card.Title>Appearance</Card.Title>
-              </Card.Header>
-              <Card.Content>
-                <ToggleButtonGroup
-                  selectionMode="single"
-                  disallowEmptySelection
-                  selectedKeys={[theme]}
-                  onSelectionChange={(keys) => {
-                    const [next] = [...keys];
-                    if (next) setTheme(String(next) as ThemeChoice);
-                  }}
-                  aria-label="Theme"
-                >
-                  <ToggleButton id="light">
-                    <Sun className="size-4" /> Light
-                  </ToggleButton>
-                  <ToggleButton id="dark">
-                    <Moon className="size-4" /> Dark
-                  </ToggleButton>
-                  <ToggleButton id="system">
-                    <Monitor className="size-4" /> System
-                  </ToggleButton>
-                </ToggleButtonGroup>
-              </Card.Content>
-            </Card>
-            <CurrencyCard settings={settings.data} onSaved={settings.reload} />
+                <CurrencyCard settings={settings.data} onSaved={settings.reload} />
+                <AttachmentsFolderCard settings={settings.data} onSaved={settings.reload} />
               </>
             }
             right={<DateFormatCard settings={settings.data} onSaved={settings.reload} />}
@@ -726,85 +707,80 @@ export function SettingsPage() {
 
         {tab === "certificate" && <CertificateTemplateSettings />}
 
-        {tab === "administration" && (
+        {tab === "database" && (
           <SettingsColumns
             left={
               <>
-            {data && (
-              <Card>
-                <Card.Header>
-                  <LockableTitle locked={!isAdmin}>Database connection</LockableTitle>
-                  <Card.Description>
-                    {isAdmin
-                      ? "Where this computer's White Star Calibration keeps its data: a SQLite file, or a PostgreSQL, MySQL/MariaDB, or SQL Server database."
-                      : "Where White Star Calibration keeps its data. An administrator can change this."}
-                  </Card.Description>
-                </Card.Header>
-                <Card.Content>
-                  {data.connection_error && (
-                    <ErrorAlert error={{ kind: "not_connected", message: data.connection_error }} />
-                  )}
-                  <dl className="divide-y divide-separator">
-                    <Row label="Connected to">{data.database}</Row>
-                    {data.store && (
-                      <>
-                        <Row label="Database type">{STORE_BACKEND_NAMES[data.store.backend] ?? data.store.backend}</Row>
-                        <Row label="Schema version">{data.store.schema_version}</Row>
-                        <Row label="Records">
-                          {data.store.asset_count} items · {data.store.calibration_count} service records
-                        </Row>
-                      </>
-                    )}
-                    {isAdmin && (
-                      <Row label="Settings from">
-                        {connection.data?.shared_settings_file ? (
+                {data && (
+                  <Card>
+                    <Card.Header>
+                      <Card.Title>Database connection</Card.Title>
+                      <Card.Description>
+                        Where this computer's White Star Calibration keeps its data: a SQLite file, or a PostgreSQL,
+                        MySQL/MariaDB, or SQL Server database.
+                      </Card.Description>
+                    </Card.Header>
+                    <Card.Content>
+                      {data.connection_error && (
+                        <ErrorAlert error={{ kind: "not_connected", message: data.connection_error }} />
+                      )}
+                      <dl className="divide-y divide-separator">
+                        <Row label="Connected to">{data.database}</Row>
+                        {data.store && (
                           <>
-                            Shared settings file <span className="text-muted">{connection.data.shared_settings_file}</span>
+                            <Row label="Database type">{STORE_BACKEND_NAMES[data.store.backend] ?? data.store.backend}</Row>
+                            <Row label="Schema version">{data.store.schema_version}</Row>
+                            <Row label="Records">
+                              {data.store.asset_count} items · {data.store.calibration_count} service records
+                            </Row>
                           </>
-                        ) : (
-                          "This computer"
                         )}
-                      </Row>
-                    )}
-                    <Row label="Config file">{data.config_path}</Row>
-                  </dl>
-                </Card.Content>
-                {isAdmin && (
-                  <Card.Footer className="flex gap-2">
-                    <Button variant="secondary" onPress={() => setDialog("connection")}>
-                      <Database className="size-4" /> Change connection…
-                    </Button>
-                  </Card.Footer>
+                        <Row label="Settings from">
+                          {connection.data?.shared_settings_file ? (
+                            <>
+                              Shared settings file <span className="text-muted">{connection.data.shared_settings_file}</span>
+                            </>
+                          ) : (
+                            "This computer"
+                          )}
+                        </Row>
+                        <Row label="Config file">{data.config_path}</Row>
+                      </dl>
+                    </Card.Content>
+                    <Card.Footer className="flex gap-2">
+                      <Button variant="secondary" onPress={() => setDialog("connection")}>
+                        <Database className="size-4" /> Change connection…
+                      </Button>
+                    </Card.Footer>
+                  </Card>
                 )}
-              </Card>
-            )}
-            {isAdmin && data?.store && (
-              <Card>
-                <Card.Header>
-                  <Card.Title>Copy data to another database</Card.Title>
-                  <Card.Description>
-                    Moves everything, including users and the audit trail, into a new empty database: for example from
-                    this SQLite file to a SQL Server, or from a server back to a SQLite file. Row counts are checked
-                    afterwards, and the copy is recorded in both audit trails.
-                  </Card.Description>
-                </Card.Header>
-                <Card.Footer>
-                  <Button variant="secondary" onPress={() => setDialog("copy")}>
-                    <ArrowRightLeft className="size-4" /> Copy data…
-                  </Button>
-                </Card.Footer>
-              </Card>
-            )}
-            <AttachmentsFolderCard settings={settings.data} onSaved={settings.reload} />
+                {data?.store && (
+                  <Card>
+                    <Card.Header>
+                      <Card.Title>Copy data to another database</Card.Title>
+                      <Card.Description>
+                        Moves everything, including users and the audit trail, into a new empty database: for example
+                        from this SQLite file to a SQL Server, or from a server back to a SQLite file. Row counts are
+                        checked afterwards, and the copy is recorded in both audit trails.
+                      </Card.Description>
+                    </Card.Header>
+                    <Card.Footer>
+                      <Button variant="secondary" onPress={() => setDialog("copy")}>
+                        <ArrowRightLeft className="size-4" /> Copy data…
+                      </Button>
+                    </Card.Footer>
+                  </Card>
+                )}
               </>
             }
-            right={
-              <>
-                <SecurityCard settings={settings.data} onSaved={settings.reload} />
-                <PasswordRulesCard settings={settings.data} onSaved={settings.reload} />
-                <UpdatesCard version={data?.version} settings={settings.data} onSaved={settings.reload} />
-              </>
-            }
+            right={<UpdatesCard version={data?.version} settings={settings.data} onSaved={settings.reload} />}
+          />
+        )}
+
+        {tab === "security" && (
+          <SettingsColumns
+            left={<SecurityCard settings={settings.data} onSaved={settings.reload} />}
+            right={<PasswordRulesCard settings={settings.data} onSaved={settings.reload} />}
           />
         )}
 
