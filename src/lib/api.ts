@@ -36,6 +36,7 @@ import type { Reservation } from "../bindings/Reservation";
 import type { ReservationCheck } from "../bindings/ReservationCheck";
 import type { ReservationFilter } from "../bindings/ReservationFilter";
 import type { CopyReport } from "../bindings/CopyReport";
+import type { BackupReminder } from "../bindings/BackupReminder";
 import type { DatabaseConfig } from "../bindings/DatabaseConfig";
 import type { DueSummary } from "../bindings/DueSummary";
 import type { ErrorKind } from "../bindings/ErrorKind";
@@ -258,6 +259,8 @@ export const api = {
   testConnection: (choice: ConnectionChoice) => call<ConnectionCheck>("test_connection", { choice }),
   saveConnection: (choice: ConnectionChoice) => call<ConnectionSettings>("save_connection", { choice }),
   copyDatabase: (target: DatabaseConfig) => call<CopyReport>("copy_database", { target }),
+  backUpDatabase: (path: string) => call<CopyReport>("back_up_database", { path }),
+  backupReminder: () => call<BackupReminder | null>("backup_reminder"),
 
   // Reports
   exportXlsx: (path: string, sheets: ExportSheet[]) => call<void>("export_xlsx", { path, sheets }),

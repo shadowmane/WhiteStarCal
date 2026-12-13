@@ -24,7 +24,7 @@ mod transfer;
 
 pub use access::PermissionProblem;
 pub use computer::this_computer;
-pub use copy::copy_database;
+pub use copy::{back_up_to_sqlite, copy_database};
 
 const POOL_SIZE: u32 = 5;
 const ACQUIRE_TIMEOUT: Duration = Duration::from_secs(15);

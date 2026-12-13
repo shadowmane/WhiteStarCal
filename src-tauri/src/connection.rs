@@ -8,6 +8,8 @@
 
 use std::path::Path;
 
+use chrono::{DateTime, Utc};
+
 use serde::{Deserialize, Serialize};
 use tauri::State;
 use ts_rs::TS;
@@ -409,6 +411,89 @@ pub async fn copy_database(
     Ok(report)
 }
 
+/// Copies every record from the database in use into a new SQLite file at `path`
+/// (replacing a file already there), and notes the time for the backup reminder.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn back_up_database(state: State<'_, AppState>, path: String) -> CmdResult<CopyReport> {
+    let (source, me) = require(&state, Need::Admin).await?;
+    let target = Path::new(path.trim());
+    if !target.is_absolute() {
+        return Err(CommandError::from(whitestar_core::Error::validation(
+            "path",
+            "Choose where to save the backup.",
+        )));
+    }
+    if let Ok(DatabaseConfig::Sqlite { path: current }) = load_config(&state)?.effective_database()
+        && same_file(Path::new(&current), target)
+    {
+        return Err(CommandError::from(whitestar_core::Error::validation(
+            "path",
+            "That's the database White Star Calibration is using now. Choose a different file for the backup.",
+        )));
+    }
+    let source_name = state.connection().description;
+    Ok(
+        whitestar_store::back_up_to_sqlite(source.as_ref(), &ctx(&me, None), &source_name, target)
+            .await?,
+    )
+}
+
+/// Whether two paths name the same existing file.
+fn same_file(a: &Path, b: &Path) -> bool {
+    match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => false,
+    }
+}
+
+/// The database is due a backup: shown to administrators when they sign in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+pub struct BackupReminder {
+    /// The last backup, or `None` if there hasn't been one.
+    pub last_backup_at: Option<DateTime<Utc>>,
+    /// Days since the last backup, or since the first account was set up if there hasn't been one.
+    pub days: i64,
+    /// The reminder's setting: remind after this many days.
+    pub reminder_days: u32,
+}
+
+/// A [`BackupReminder`] when the reminder is on and the backup is due, otherwise `None`.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn backup_reminder(state: State<'_, AppState>) -> CmdResult<Option<BackupReminder>> {
+    let (store, _) = require(&state, Need::Admin).await?;
+    let settings = store.settings().await?;
+    if !settings.backup_reminder {
+        return Ok(None);
+    }
+    let since = match settings.last_backup_at {
+        Some(at) => Some(at),
+        None => store.list_users().await?.iter().map(|u| u.created_at).min(),
+    };
+    Ok(since.and_then(|since| {
+        backup_due(
+            since,
+            settings.last_backup_at,
+            settings.backup_reminder_days,
+            Utc::now(),
+        )
+    }))
+}
+
+fn backup_due(
+    since: DateTime<Utc>,
+    last_backup_at: Option<DateTime<Utc>>,
+    reminder_days: u32,
+    now: DateTime<Utc>,
+) -> Option<BackupReminder> {
+    let days = (now - since).num_days();
+    (days >= i64::from(reminder_days)).then_some(BackupReminder {
+        last_backup_at,
+        days,
+        reminder_days,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -525,5 +610,34 @@ mod tests {
         let mut typed = pg("whitestar", Some("new"));
         keep_saved_password(&mut typed, Some(&saved));
         assert_eq!(typed, pg("whitestar", Some("new")));
+    }
+
+    #[test]
+    fn a_backup_is_due_once_the_days_have_passed() {
+        let now = Utc::now();
+        let days_ago = |d: i64| now - chrono::Duration::days(d) - chrono::Duration::minutes(1);
+        assert_eq!(backup_due(days_ago(89), Some(days_ago(89)), 90, now), None);
+        assert_eq!(
+            backup_due(days_ago(90), Some(days_ago(90)), 90, now),
+            Some(BackupReminder {
+                last_backup_at: Some(days_ago(90)),
+                days: 90,
+                reminder_days: 90,
+            })
+        );
+        // Never backed up: counted from when the first account was set up.
+        assert_eq!(backup_due(days_ago(3), None, 90, now), None);
+        assert_eq!(backup_due(days_ago(400), None, 90, now).unwrap().days, 400);
+    }
+
+    #[test]
+    fn the_same_file_is_recognized_however_it_is_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("data.db");
+        std::fs::write(&file, b"").unwrap();
+        let roundabout = dir.path().join("sub").join("..").join("data.db");
+        std::fs::create_dir(dir.path().join("sub")).unwrap();
+        assert!(same_file(&file, &roundabout));
+        assert!(!same_file(&file, &dir.path().join("other.db")));
     }
 }

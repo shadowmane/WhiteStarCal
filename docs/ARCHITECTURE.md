@@ -84,7 +84,7 @@ All of these live in `whitestar-core` so every backend applies them identically.
 
 * **Settings** (administrators only; the sidebar hides it from everyone else and the page refuses
   them) holds the organization's settings in four tabs: **Configuration** (currency, date format,
-  attachments folders), **Certificate Template**, **Database** (connection, copying data, updates), and
+  attachments folders), **Certificate Template**, **Database** (connection, copying data, backups, updates), and
   **Security** (idle lock, password rules). The open tab is kept in the address (`?tab=`).
 * **Preferences** (everyone, from the button under their name at the bottom of the sidebar) holds
   settings for the signed-in user alone. Today that's the theme, kept in the webview's local storage per
@@ -293,6 +293,20 @@ refuses a target that already holds data, verifies each table's row count, and r
 both audit trails (`Data copied out` / `Data copied in`). The copy doesn't switch computers over;
 the dialog offers to switch this one, and a shared settings file switches everyone. Attached files
 stay where they are, since the database stores paths relative to the attachments folder.
+
+### Backups
+
+**Settings > Database > Back up database** (administrators) is the same copy into a new SQLite file
+the administrator picks in a save dialog, from any type of database. It's written beside the chosen
+file as `<name>.partial` and moved into place only after the row counts check out, so a failed backup
+leaves an existing file as it was; on Windows a file that is open isn't replaced. Backing up over the database in use
+is refused. The source records the time in `app_settings` (`last_backup_at`, which saving settings
+leaves alone) and audits `Backed up all data (N rows) to ...`.
+
+The **backup reminder** (`backup_reminder`, on by default; `backup_reminder_days`, 90 by default,
+1 to 3650) shows administrators a dialog after they sign in once that many days have passed since the
+last backup, or, when there hasn't been one, since the first account was set up. Its button opens the
+Database tab.
 
 ## Service records and currency
 

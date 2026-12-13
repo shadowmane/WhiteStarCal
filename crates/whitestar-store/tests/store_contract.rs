@@ -2196,6 +2196,7 @@ async fn settings_are_validated_and_audited() {
                 photos_root: None,
                 service_manuals_root: None,
                 documents_root: None,
+                ..Default::default()
             },
         )
         .await;
@@ -2212,6 +2213,7 @@ async fn settings_are_validated_and_audited() {
             photos_root: None,
             service_manuals_root: None,
             documents_root: None,
+            ..Default::default()
         },
     )
     .await
@@ -3400,6 +3402,7 @@ async fn attachments_folder_setting_round_trips() {
                 photos_root: None,
                 service_manuals_root: None,
                 documents_root: None,
+                ..Default::default()
             },
         )
         .await
@@ -3423,6 +3426,7 @@ async fn attachments_folder_setting_round_trips() {
                 photos_root: None,
                 service_manuals_root: None,
                 documents_root: None,
+                ..Default::default()
             },
         )
         .await;
@@ -3441,6 +3445,7 @@ async fn attachments_folder_setting_round_trips() {
             photos_root: None,
             service_manuals_root: None,
             documents_root: None,
+            ..Default::default()
         },
     )
     .await
@@ -3575,6 +3580,7 @@ async fn populate(store: &dyn Store) {
                 photos_root: None,
                 service_manuals_root: None,
                 documents_root: None,
+                ..Default::default()
             },
         )
         .await
@@ -3721,6 +3727,101 @@ async fn copying_a_database_keeps_every_record_and_verifies_counts() {
     populate(source.as_ref()).await;
     copy_and_verify(source.as_ref(), &round_trip).await;
     drop(file_copy);
+}
+
+#[tokio::test]
+async fn backing_up_writes_a_whole_sqlite_file_and_notes_when() {
+    let h = harness().await;
+    populate(h.store.as_ref()).await;
+    let settings = h.store.settings().await.unwrap();
+    assert_eq!(
+        (
+            settings.backup_reminder,
+            settings.backup_reminder_days,
+            settings.last_backup_at
+        ),
+        (true, 90, None)
+    );
+    let before = visible_state(h.store.as_ref()).await;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("White Star backup.db");
+    let started = chrono::Utc::now() - chrono::Duration::seconds(5);
+    let report = whitestar_store::back_up_to_sqlite(h.store.as_ref(), &ctx(), "the source", &path)
+        .await
+        .unwrap();
+    for t in &report.tables {
+        assert_eq!(t.source_rows, t.copied_rows, "{}", t.table);
+    }
+    let first = h.store.settings().await.unwrap().last_backup_at.unwrap();
+    assert!(first >= started, "{first}");
+    let audit = h.store.list_audit(&AuditFilter::default()).await.unwrap();
+    assert_eq!(
+        (audit[0].action, audit[0].entity),
+        (AuditAction::Export, AuditEntity::Database)
+    );
+    assert!(
+        audit[0]
+            .entity_label
+            .as_deref()
+            .unwrap()
+            .starts_with("Backed up all data"),
+        "{:?}",
+        audit[0].entity_label
+    );
+
+    // Backing up over an earlier backup replaces it, and leaves nothing else behind.
+    whitestar_store::back_up_to_sqlite(h.store.as_ref(), &ctx(), "the source", &path)
+        .await
+        .unwrap();
+    let mut files: Vec<_> = std::fs::read_dir(dir.path())
+        .unwrap()
+        .map(|f| f.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    files.sort();
+    assert_eq!(files, ["White Star backup.db"]);
+
+    // The file is a working database holding everything.
+    let backup = whitestar_store::open(&DatabaseConfig::Sqlite {
+        path: path.display().to_string(),
+    })
+    .await
+    .unwrap();
+    let mut copied = visible_state(backup.as_ref()).await;
+    // It holds the time of the backup before it, the latest one known when it was made.
+    assert_eq!(copied.5.last_backup_at, Some(first));
+    copied.5.last_backup_at = None;
+    assert_eq!(copied, before);
+    let backup_audit = backup.list_audit(&AuditFilter::default()).await.unwrap();
+    assert_eq!(backup_audit[0].action, AuditAction::Import);
+
+    // Saving settings leaves the backup time alone, and checks the reminder days.
+    let latest = h.store.settings().await.unwrap().last_backup_at;
+    let mut changed = h.store.settings().await.unwrap();
+    changed.backup_reminder = false;
+    changed.backup_reminder_days = 30;
+    changed.last_backup_at = None;
+    let saved = h
+        .store
+        .update_settings(&ctx(), changed.clone())
+        .await
+        .unwrap();
+    assert_eq!(saved.last_backup_at, latest);
+    let reread = h.store.settings().await.unwrap();
+    assert_eq!(
+        (
+            reread.backup_reminder,
+            reread.backup_reminder_days,
+            reread.last_backup_at
+        ),
+        (false, 30, latest)
+    );
+    changed.backup_reminder_days = 0;
+    let bad = h.store.update_settings(&ctx(), changed).await;
+    assert!(
+        matches!(bad, Err(Error::Validation(ref e)) if e[0].field == "backup_reminder_days"),
+        "{bad:?}"
+    );
 }
 
 #[tokio::test]

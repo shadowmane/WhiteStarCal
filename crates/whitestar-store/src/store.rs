@@ -246,6 +246,11 @@ impl SqlStore {
         self.pool.dialect()
     }
 
+    /// Closes every connection, so a SQLite file can be moved or deleted.
+    pub(crate) async fn close(&self) {
+        self.pool.close().await;
+    }
+
     pub(crate) async fn begin(&self) -> Result<Conn> {
         self.pool.begin().await
     }
@@ -2330,6 +2335,14 @@ impl Store for SqlStore {
                         .filter(|n| PasswordPolicy::EXPIRY_DAYS_RANGE.contains(n)),
                 }
             },
+            backup_reminder: value("backup_reminder").is_none_or(|v| v != "false"),
+            backup_reminder_days: value("backup_reminder_days")
+                .and_then(|v| v.parse().ok())
+                .filter(|n| AppSettings::BACKUP_REMINDER_DAYS_RANGE.contains(n))
+                .unwrap_or(AppSettings::DEFAULT_BACKUP_REMINDER_DAYS),
+            last_backup_at: value("last_backup_at")
+                .and_then(|v| DateTime::parse_from_rfc3339(&v).ok())
+                .map(|t| t.with_timezone(&Utc)),
         })
     }
 
@@ -2340,6 +2353,8 @@ impl Store for SqlStore {
     ) -> Result<AppSettings> {
         settings.normalize()?;
         let before = self.settings().await?;
+        // Only backing up changes this.
+        settings.last_backup_at = before.last_backup_at;
         let mut tx = self.begin().await?;
         let now = now();
         let pairs = [
@@ -2361,6 +2376,11 @@ impl Store for SqlStore {
                 settings.documents_root.clone().unwrap_or_default(),
             ),
             ("update_checks", settings.update_checks.to_string()),
+            ("backup_reminder", settings.backup_reminder.to_string()),
+            (
+                "backup_reminder_days",
+                settings.backup_reminder_days.to_string(),
+            ),
             ("currency_symbol", settings.currency_symbol.clone()),
             ("date_format", settings.date_format.clone()),
             (
@@ -2495,6 +2515,20 @@ impl Store for SqlStore {
                 field: "Check for updates".into(),
                 old: yes_no(before.update_checks),
                 new: yes_no(settings.update_checks),
+            });
+        }
+        if before.backup_reminder != settings.backup_reminder {
+            changes.push(FieldChange {
+                field: "Backup reminder".into(),
+                old: yes_no(before.backup_reminder),
+                new: yes_no(settings.backup_reminder),
+            });
+        }
+        if before.backup_reminder_days != settings.backup_reminder_days {
+            changes.push(FieldChange {
+                field: "Remind to back up after".into(),
+                old: Some(format!("{} days", before.backup_reminder_days)),
+                new: Some(format!("{} days", settings.backup_reminder_days)),
             });
         }
         if !changes.is_empty() {
@@ -4532,5 +4566,29 @@ impl Store for SqlStore {
         let mut entry = NewAuditEntry::by(ctx, action, AuditEntity::Database);
         entry.entity_label = Some(description.chars().take(500).collect());
         write_audit(&mut self.conn().await?, entry).await
+    }
+
+    async fn record_backup(&self, ctx: &WriteContext, description: &str) -> Result<DateTime<Utc>> {
+        let at = now();
+        let mut tx = self.begin().await?;
+        let exists = tx
+            .fetch_optional(
+                "SELECT 1 AS n FROM app_settings WHERE setting_key = ?1",
+                params!["last_backup_at"],
+            )
+            .await?
+            .is_some();
+        let sql = if exists {
+            "UPDATE app_settings SET setting_value = ?2, updated_at = ?3 WHERE setting_key = ?1"
+        } else {
+            "INSERT INTO app_settings (setting_key, setting_value, updated_at) VALUES (?1, ?2, ?3)"
+        };
+        tx.execute(sql, params!["last_backup_at", at.to_rfc3339(), at])
+            .await?;
+        let mut entry = NewAuditEntry::by(ctx, AuditAction::Export, AuditEntity::Database);
+        entry.entity_label = Some(description.chars().take(500).collect());
+        write_audit(&mut tx, entry).await?;
+        tx.commit().await?;
+        Ok(at)
     }
 }

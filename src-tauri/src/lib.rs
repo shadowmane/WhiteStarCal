@@ -100,6 +100,8 @@ pub fn run() {
             connection::test_connection,
             connection::save_connection,
             connection::copy_database,
+            connection::back_up_database,
+            connection::backup_reminder,
             export::export_xlsx,
             certificates::get_certificate_template,
             certificates::update_certificate_template,

@@ -923,6 +923,21 @@ pub struct AppSettings {
     /// What new passwords must contain and how long passwords last.
     #[serde(default)]
     pub password_policy: PasswordPolicy,
+    /// Whether administrators are reminded, after signing in, to back up the database
+    /// once [`AppSettings::backup_reminder_days`] have passed since the last backup.
+    #[serde(default = "default_true")]
+    pub backup_reminder: bool,
+    /// Days after the last backup before the reminder appears.
+    #[serde(default = "default_backup_reminder_days")]
+    pub backup_reminder_days: u32,
+    /// When White Star Calibration last backed this database up to a SQLite file. Set by
+    /// backing up ([`crate::Store::record_backup`]); saving settings leaves it alone.
+    #[serde(default)]
+    pub last_backup_at: Option<DateTime<Utc>>,
+}
+
+fn default_backup_reminder_days() -> u32 {
+    AppSettings::DEFAULT_BACKUP_REMINDER_DAYS
 }
 
 fn default_currency() -> String {
@@ -941,6 +956,8 @@ impl AppSettings {
     pub const DEFAULT_IDLE_LOCK_MINUTES: u32 = 15;
     pub const DEFAULT_CURRENCY: &str = "$";
     pub const DEFAULT_DATE_FORMAT: &str = "system";
+    pub const DEFAULT_BACKUP_REMINDER_DAYS: u32 = 90;
+    pub const BACKUP_REMINDER_DAYS_RANGE: std::ops::RangeInclusive<u32> = 1..=3650;
     /// The date formats the app knows how to show (see `src/lib/dates.ts`).
     pub const DATE_FORMATS: &[&str] = &[
         "system",
@@ -978,6 +995,12 @@ impl AppSettings {
             ));
         }
         self.password_policy.normalize()?;
+        if !Self::BACKUP_REMINDER_DAYS_RANGE.contains(&self.backup_reminder_days) {
+            return Err(Error::validation(
+                "backup_reminder_days",
+                "Remind after 1 to 3650 days.",
+            ));
+        }
         if !(1..=240).contains(&self.idle_lock_minutes) {
             return Err(Error::validation(
                 "idle_lock_minutes",
@@ -1049,6 +1072,9 @@ impl Default for AppSettings {
             currency_symbol: Self::DEFAULT_CURRENCY.into(),
             date_format: Self::DEFAULT_DATE_FORMAT.into(),
             password_policy: PasswordPolicy::default(),
+            backup_reminder: true,
+            backup_reminder_days: Self::DEFAULT_BACKUP_REMINDER_DAYS,
+            last_backup_at: None,
         }
     }
 }

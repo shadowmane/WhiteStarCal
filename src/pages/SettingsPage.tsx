@@ -1,6 +1,6 @@
 import { Button, Card, Tabs, toast } from "@heroui/react";
-import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import { ArrowDownCircle, ArrowRightLeft, Database, FolderOpen, RefreshCw } from "lucide-react";
+import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
+import { ArrowDownCircle, ArrowRightLeft, Database, DatabaseBackup, FolderOpen, RefreshCw } from "lucide-react";
 import type { AppSettings } from "../bindings/AppSettings";
 import type { PasswordPolicy } from "../bindings/PasswordPolicy";
 import { type ReactNode, useEffect, useState } from "react";
@@ -17,6 +17,7 @@ import { DATE_FORMATS, type DateFormatId, formatYmd, setDateFormat } from "../li
 import { checkForUpdate, describeCheckError, installUpdate, useAvailableUpdate } from "../lib/updates";
 import { useAuth } from "../lib/auth";
 import { fieldErrors } from "../lib/forms";
+import { formatDateTime } from "../lib/format";
 import { describePasswordRules } from "../lib/password";
 import { roleMeta } from "../lib/permissions";
 import { EXAMPLE_SHARE, onWindows } from "../lib/platform";
@@ -316,6 +317,140 @@ function UpdatesCard({ version, settings, onSaved }: { version?: string; setting
           />
         )}
       </Card.Content>
+    </Card>
+  );
+}
+
+const BACKUP_DAYS_RANGE = [1, 3650] as const;
+
+/** Today as YYYY-MM-DD, for the suggested backup file name. */
+function todayStamp(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function BackupCard({ settings, onSaved }: { settings?: AppSettings; onSaved: () => void }) {
+  const [backingUp, setBackingUp] = useState(false);
+  const [result, setResult] = useState<{ ok: boolean; text: string }>();
+  const [reminder, setReminder] = useState<{ on: boolean; days: number | null } | null>(null);
+  const [error, setError] = useState<string>();
+  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    if (settings) setReminder({ on: settings.backup_reminder, days: settings.backup_reminder_days });
+  }, [settings]);
+
+  const last = settings?.last_backup_at;
+  const daysAgo = last ? Math.floor((Date.now() - new Date(last).getTime()) / 86_400_000) : null;
+  const overdue = !!settings?.backup_reminder && daysAgo != null && daysAgo >= settings.backup_reminder_days;
+  const dirty =
+    !!settings && !!reminder && (reminder.on !== settings.backup_reminder || reminder.days !== settings.backup_reminder_days);
+
+  async function backUp() {
+    const path = await saveDialog({
+      title: "Back up the database to",
+      defaultPath: `White Star Calibration backup ${todayStamp()}.db`,
+      filters: [{ name: "SQLite database", extensions: ["db"] }],
+    });
+    if (!path) return;
+    setBackingUp(true);
+    setResult(undefined);
+    try {
+      const report = await api.backUpDatabase(path);
+      const rows = report.tables.reduce((n, t) => n + t.copied_rows, 0);
+      setResult({ ok: true, text: `Backed up ${rows.toLocaleString()} rows to ${path}. Row counts were checked.` });
+      toast.success("Database backed up");
+      onSaved();
+    } catch (e) {
+      setResult({ ok: false, text: `The backup didn't finish: ${e instanceof ApiError ? e.message : String(e)}` });
+    } finally {
+      setBackingUp(false);
+    }
+  }
+
+  async function saveReminder() {
+    if (!settings || !reminder) return;
+    const [min, max] = BACKUP_DAYS_RANGE;
+    if (reminder.days == null || !(reminder.days >= min && reminder.days <= max)) {
+      return setError(`Enter ${min} to ${max} days.`);
+    }
+    setSaving(true);
+    try {
+      await api.updateSettings({ ...settings, backup_reminder: reminder.on, backup_reminder_days: reminder.days });
+      onSaved();
+      toast.success("Backup reminder saved");
+    } catch (e) {
+      const fields = fieldErrors(e);
+      if (fields.backup_reminder_days) setError(fields.backup_reminder_days);
+      else toast.danger(e instanceof ApiError ? e.message : String(e));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Card>
+      <Card.Header>
+        <Card.Title>Back up database</Card.Title>
+        <Card.Description>
+          Copies everything, including users and the audit trail, into a new SQLite file wherever you choose, from a
+          SQLite file or a server database alike. To use a backup, connect to the file, or copy it into a new database
+          with Copy data.
+        </Card.Description>
+      </Card.Header>
+      <Card.Content className="flex flex-col gap-4">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <Button variant="secondary" isPending={backingUp} isDisabled={!settings} onPress={() => void backUp()}>
+            <DatabaseBackup className="size-4" /> Back up…
+          </Button>
+          <span className={`text-sm ${overdue ? "text-warning" : "text-muted"}`}>
+            Last backup:{" "}
+            {last
+              ? `${formatDateTime(last)} (${daysAgo === 0 ? "today" : daysAgo === 1 ? "yesterday" : `${daysAgo} days ago`})`
+              : "never"}
+          </span>
+        </div>
+        {result && <p className={`text-sm break-all ${result.ok ? "" : "text-danger"}`}>{result.text}</p>}
+        {reminder && (
+          <div className="flex flex-col gap-3 border-t border-separator pt-4">
+            <SwitchInput
+              label="Remind administrators to back up"
+              description="When the last backup is older than this, administrators are reminded after they sign in."
+              isSelected={reminder.on}
+              onChange={(on) => setReminder({ ...reminder, on })}
+            />
+            {reminder.on && (
+              <NumberInput
+                label="Remind after (days)"
+                value={reminder.days}
+                onChange={(v) => {
+                  setReminder({ ...reminder, days: v == null ? null : Math.trunc(v) });
+                  setError(undefined);
+                }}
+                minValue={BACKUP_DAYS_RANGE[0]}
+                error={error}
+                className="max-w-xs"
+              />
+            )}
+          </div>
+        )}
+      </Card.Content>
+      {dirty && (
+        <Card.Footer className="flex gap-2">
+          <Button variant="secondary" isPending={saving} onPress={() => void saveReminder()}>
+            Save
+          </Button>
+          <Button
+            variant="tertiary"
+            isDisabled={saving}
+            onPress={() => {
+              if (settings) setReminder({ on: settings.backup_reminder, days: settings.backup_reminder_days });
+              setError(undefined);
+            }}
+          >
+            Discard changes
+          </Button>
+        </Card.Footer>
+      )}
     </Card>
   );
 }
@@ -773,7 +908,12 @@ export function SettingsPage() {
                 )}
               </>
             }
-            right={<UpdatesCard version={data?.version} settings={settings.data} onSaved={settings.reload} />}
+            right={
+              <>
+                <BackupCard settings={settings.data} onSaved={settings.reload} />
+                <UpdatesCard version={data?.version} settings={settings.data} onSaved={settings.reload} />
+              </>
+            }
           />
         )}
 

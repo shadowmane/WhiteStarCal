@@ -37,6 +37,7 @@ import { useTheme } from "../lib/theme";
 import { setNoticeDismissed, useAvailableUpdate, useNoticeDismissed } from "../lib/updates";
 import { useAsync } from "../lib/useAsync";
 import { AboutDialog } from "./AboutDialog";
+import { BackupReminderDialog } from "./BackupReminderDialog";
 import { ChangePasswordForm } from "./AuthScreens";
 import { ConnectionDetails, ConnectionLight, connectionLabel, useConnectionStatus } from "./ConnectionStatus";
 
@@ -344,6 +345,7 @@ export function AppShell() {
         </div>
       </main>
       <Toast.Provider placement="bottom end" />
+      <BackupReminderDialog />
     </div>
   );
 }

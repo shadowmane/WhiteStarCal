@@ -17,7 +17,7 @@ use crate::model::{
 };
 use crate::transfer::{DataSet, TableCount};
 use crate::{Id, Result};
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
 
 /// Persistence interface implemented once per database backend.
 ///
@@ -379,4 +379,7 @@ pub trait Store: Send + Sync {
         action: AuditAction,
         description: &str,
     ) -> Result<()>;
+    /// Notes that this database was just backed up (the backup reminder counts from
+    /// it), and audits it as an `Export` described by `description`. Returns the time.
+    async fn record_backup(&self, ctx: &WriteContext, description: &str) -> Result<DateTime<Utc>>;
 }

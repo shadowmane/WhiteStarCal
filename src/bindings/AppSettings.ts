@@ -43,4 +43,18 @@ date_format: string,
 /**
  * What new passwords must contain and how long passwords last.
  */
-password_policy: PasswordPolicy, };
+password_policy: PasswordPolicy, 
+/**
+ * Whether administrators are reminded, after signing in, to back up the database
+ * once [`AppSettings::backup_reminder_days`] have passed since the last backup.
+ */
+backup_reminder: boolean, 
+/**
+ * Days after the last backup before the reminder appears.
+ */
+backup_reminder_days: number, 
+/**
+ * When White Star Calibration last backed this database up to a SQLite file. Set by
+ * backing up ([`crate::Store::record_backup`]); saving settings leaves it alone.
+ */
+last_backup_at: string | null, };
