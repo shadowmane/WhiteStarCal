@@ -320,6 +320,12 @@ export function emptyLookupInput(kind: LookupKind, sortOrder = 0): LookupInput {
     tracks_due: kind === "status" ? true : null,
     counts_as_calibration: kind === "service_type" ? true : null,
     is_repair: kind === "service_type" ? false : null,
+    contact_name: null,
+    contact_owner_id: null,
+    email: null,
+    phone: null,
+    address: null,
+    department_id: null,
   };
 }
 
@@ -333,5 +339,11 @@ export function lookupToInput(item: LookupItem): LookupInput {
     tracks_due: item.tracks_due,
     counts_as_calibration: item.counts_as_calibration,
     is_repair: item.is_repair,
+    contact_name: item.contact_name,
+    contact_owner_id: item.contact_owner_id,
+    email: item.email,
+    phone: item.phone,
+    address: item.address,
+    department_id: item.department_id,
   };
 }

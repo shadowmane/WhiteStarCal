@@ -12,7 +12,7 @@ import { useAuth } from "../lib/auth";
 import { EMPTY, formatDateTime } from "../lib/format";
 import { type FieldErrors, fieldErrors } from "../lib/forms";
 import { ROLES, roleMeta } from "../lib/permissions";
-import { lookupOptions, useLookups } from "../lib/lookups";
+import { type LookupMap, lookupOptions, useLookups } from "../lib/lookups";
 import { checkPassword, describePasswordRules } from "../lib/password";
 import { resetRequestsChanged } from "../lib/resetRequests";
 import { useAsync } from "../lib/useAsync";
@@ -82,6 +82,37 @@ function applyError(e: unknown, setErrors: (f: FieldErrors) => void, setMessage:
   setMessage(Object.keys(fields).length === 0 || err.fields.some((f) => !f.field) ? err.message : undefined);
 }
 
+/** The department someone works in: optional, since not everyone is an employee. */
+function DepartmentField({
+  value,
+  onChange,
+  lookups,
+  error,
+  linked,
+}: {
+  value: number | null;
+  onChange: (id: number | null) => void;
+  lookups?: LookupMap;
+  error?: string;
+  linked?: boolean;
+}) {
+  return (
+    <SelectInput<number>
+      label="Department"
+      value={value}
+      onChange={onChange}
+      options={lookupOptions(lookups, "department", value)}
+      placeholder="None"
+      error={error}
+      description={
+        linked
+          ? "Optional. Their Owner entry shows this department and the email above."
+          : "Optional: leave it empty for someone outside the company."
+      }
+    />
+  );
+}
+
 function NewUserDialog({
   isOpen,
   onOpenChange,
@@ -94,8 +125,10 @@ function NewUserDialog({
   const [username, setUsername] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
+  const [departmentId, setDepartmentId] = useState<number | null>(null);
   const [role, setRole] = useState<Role>("technician");
   const [password, setPassword] = useState("");
+  const lookups = useLookups();
   const [mustChange, setMustChange] = useState(true);
   const [errors, setErrors] = useState<FieldErrors>({});
   const [message, setMessage] = useState<string>();
@@ -106,6 +139,8 @@ function NewUserDialog({
     setUsername("");
     setDisplayName("");
     setEmail("");
+    setDepartmentId(null);
+    lookups.reload();
     setRole("technician");
     setPassword("");
     setMustChange(true);
@@ -129,6 +164,7 @@ function NewUserDialog({
         role,
         password,
         must_change_password: mustChange,
+        department_id: departmentId,
       });
       toast.success(`Added ${user.display_name}`);
       onSaved();
@@ -155,6 +191,7 @@ function NewUserDialog({
         <TextInput label="Name" value={displayName} onChange={setDisplayName} error={errors.display_name} isRequired autoFocus />
         <TextInput label="Username" value={username} onChange={setUsername} error={errors.username} isRequired />
         <TextInput label="Email" type="email" value={email} onChange={setEmail} error={errors.email} />
+        <DepartmentField value={departmentId} onChange={setDepartmentId} lookups={lookups.data} error={errors.department_id} />
         <SelectInput<Role> label="Role" value={role} onChange={(r) => r && setRole(r)} options={roleOptions} isRequired allowEmpty={false} />
         <TextInput
           label="Temporary password"
@@ -264,6 +301,7 @@ function EditUserDialog({
   const [role, setRole] = useState<Role>("viewer");
   const [active, setActive] = useState(true);
   const [ownerId, setOwnerId] = useState<number | null>(null);
+  const [departmentId, setDepartmentId] = useState<number | null>(null);
   const [errors, setErrors] = useState<FieldErrors>({});
   const [message, setMessage] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -276,6 +314,7 @@ function EditUserDialog({
     setRole(user.role);
     setActive(user.is_active);
     setOwnerId(user.owner_id);
+    setDepartmentId(user.department_id);
     lookups.reload();
     setErrors({});
     setMessage(undefined);
@@ -291,6 +330,7 @@ function EditUserDialog({
         email: email || null,
         role,
         is_active: active,
+        department_id: departmentId,
       });
       if (ownerId !== user.owner_id) await api.linkUserOwner(user.id, ownerId);
       toast.success(`Saved ${displayName}`);
@@ -327,6 +367,13 @@ function EditUserDialog({
         <Banner message={message} />
         <TextInput label="Name" value={displayName} onChange={setDisplayName} error={errors.display_name} isRequired />
         <TextInput label="Email" type="email" value={email} onChange={setEmail} error={errors.email} />
+        <DepartmentField
+          value={departmentId}
+          onChange={setDepartmentId}
+          lookups={lookups.data}
+          error={errors.department_id}
+          linked={ownerId != null}
+        />
         <SelectInput<Role> label="Role" value={role} onChange={(r) => r && setRole(r)} options={roleOptions} isRequired allowEmpty={false} />
         <SwitchInput
           label="Active"
@@ -594,7 +641,11 @@ export function UsersPage() {
                   <Table.Row id={u.id} className={`cursor-pointer ${u.is_active ? "" : "opacity-55"}`}>
                     <Table.Cell className="font-medium">
                       {u.display_name}
-                      {u.email && <div className="text-xs font-normal text-muted">{u.email}</div>}
+                      {(u.email || u.department_name) && (
+                        <div className="text-xs font-normal text-muted">
+                          {[u.email, u.department_name].filter(Boolean).join(" · ")}
+                        </div>
+                      )}
                     </Table.Cell>
                     <Table.Cell>{u.username}</Table.Cell>
                     <Table.Cell>{roleMeta[u.role].label}</Table.Cell>

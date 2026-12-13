@@ -97,6 +97,7 @@ fn new_user(username: &str, role: Role) -> NewUser {
         role,
         password: ADMIN_PASSWORD.into(),
         must_change_password: false,
+        department_id: None,
     }
 }
 
@@ -144,6 +145,7 @@ fn lookup(name: &str) -> LookupInput {
         tracks_due: None,
         counts_as_calibration: None,
         is_repair: None,
+        ..Default::default()
     }
 }
 
@@ -221,7 +223,7 @@ async fn fresh_database_is_migrated_and_seeded() {
     let h = harness().await;
     let info = h.store.info().await.unwrap();
     assert_eq!(info.backend, expected_backend());
-    assert_eq!(info.schema_version, 25);
+    assert_eq!(info.schema_version, 26);
     assert_eq!(info.asset_count, 0);
 
     let statuses = h
@@ -1795,6 +1797,7 @@ async fn the_last_active_admin_is_protected() {
         email: None,
         role: Role::Viewer,
         is_active: true,
+        department_id: None,
     };
     let r = s
         .update_user(&ctx(), 1, admin.row_version, demote.clone())
@@ -2015,6 +2018,7 @@ async fn password_reset_requests_wait_for_a_new_password() {
             email: None,
             role: Role::Viewer,
             is_active: false,
+            department_id: None,
         },
     )
     .await
@@ -3299,6 +3303,228 @@ async fn reservations_hold_items_for_whoever_reserved_them_and_can_be_changed() 
 }
 
 #[tokio::test]
+async fn lists_hold_contact_details_for_the_hover_cards() {
+    let h = harness().await;
+    let s = h.store.as_ref();
+    let item = |kind, id| async move {
+        s.list_lookups(kind, true)
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|l| l.id == id)
+            .unwrap()
+    };
+
+    // Providers: a contact, and an address only when outside.
+    let outside = s
+        .create_lookup(
+            &ctx(),
+            LookupKind::Provider,
+            LookupInput {
+                contact_name: Some(" Sam Field ".into()),
+                email: Some("sam@cal.example".into()),
+                address: Some("  1 Main St \n\n Springfield \n".into()),
+                ..lookup("Cal Co")
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        (
+            outside.contact_name.as_deref(),
+            outside.email.as_deref(),
+            outside.address.as_deref()
+        ),
+        (
+            Some("Sam Field"),
+            Some("sam@cal.example"),
+            Some("1 Main St\n\nSpringfield")
+        )
+    );
+    let inside = s
+        .create_lookup(
+            &ctx(),
+            LookupKind::Provider,
+            LookupInput {
+                is_internal: Some(true),
+                address: Some("Ignored".into()),
+                ..lookup("Our lab")
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(inside.address, None);
+    let bad = s
+        .create_lookup(
+            &ctx(),
+            LookupKind::Manufacturer,
+            LookupInput {
+                email: Some("not an email".into()),
+                ..lookup("Acme")
+            },
+        )
+        .await;
+    assert!(
+        matches!(bad, Err(Error::Validation(ref e)) if e[0].field == "email"),
+        "{bad:?}"
+    );
+
+    // Owners have a department and email; departments a contact, whose email they show.
+    let department = s
+        .create_lookup(&ctx(), LookupKind::Department, lookup("Quality"))
+        .await
+        .unwrap();
+    let missing = s
+        .create_lookup(
+            &ctx(),
+            LookupKind::Owner,
+            LookupInput {
+                department_id: Some(department.id + 1000),
+                ..lookup("Nobody")
+            },
+        )
+        .await;
+    assert!(
+        matches!(missing, Err(Error::Validation(ref e)) if e[0].field == "department_id"),
+        "{missing:?}"
+    );
+    let owner = s
+        .create_lookup(
+            &ctx(),
+            LookupKind::Owner,
+            LookupInput {
+                email: Some("kim@example.com".into()),
+                department_id: Some(department.id),
+                ..lookup("Kim Ray")
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(owner.department_name.as_deref(), Some("Quality"));
+    s.update_lookup(
+        &ctx(),
+        LookupKind::Department,
+        department.id,
+        LookupInput {
+            contact_owner_id: Some(owner.id),
+            ..lookup("Quality")
+        },
+    )
+    .await
+    .unwrap();
+    let quality = item(LookupKind::Department, department.id).await;
+    assert_eq!(
+        (quality.contact_name.as_deref(), quality.email.as_deref()),
+        (Some("Kim Ray"), Some("kim@example.com"))
+    );
+    // The contact's email is the owner's own, so it follows changes to it.
+    s.update_lookup(
+        &ctx(),
+        LookupKind::Owner,
+        owner.id,
+        LookupInput {
+            email: Some("kim.ray@example.com".into()),
+            department_id: Some(department.id),
+            ..lookup("Kim Ray")
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        item(LookupKind::Department, department.id)
+            .await
+            .email
+            .as_deref(),
+        Some("kim.ray@example.com")
+    );
+    let audit = s.list_audit(&AuditFilter::default()).await.unwrap();
+    assert!(
+        audit[0].changes.iter().any(|c| c.field == "Email"),
+        "{:?}",
+        audit[0]
+    );
+
+    // A location belongs to a department.
+    let location = s
+        .create_lookup(
+            &ctx(),
+            LookupKind::Location,
+            LookupInput {
+                department_id: Some(department.id),
+                ..lookup("Bench 4")
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(location.department_name.as_deref(), Some("Quality"));
+
+    // An owner linked to a user account has the account's email and department.
+    let user = s
+        .create_user(
+            &ctx(),
+            NewUser {
+                email: Some("val@example.com".into()),
+                department_id: Some(department.id),
+                ..new_user("vlee", Role::Viewer)
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(user.department_name.as_deref(), Some("Quality"));
+    let linked = s
+        .create_lookup(
+            &ctx(),
+            LookupKind::Owner,
+            LookupInput {
+                email: Some("old@example.com".into()),
+                ..lookup("Val Lee")
+            },
+        )
+        .await
+        .unwrap();
+    s.link_user_owner(&ctx(), user.id, Some(linked.id))
+        .await
+        .unwrap();
+    let linked = item(LookupKind::Owner, linked.id).await;
+    assert_eq!(
+        (linked.email.as_deref(), linked.department_name.as_deref()),
+        (Some("val@example.com"), Some("Quality"))
+    );
+    // Users may have no department.
+    let user = s.get_user(user.id).await.unwrap();
+    let user = s
+        .update_user(
+            &ctx(),
+            user.id,
+            user.row_version,
+            UserUpdate {
+                display_name: user.display_name.clone(),
+                email: user.email.clone(),
+                role: user.role,
+                is_active: true,
+                department_id: None,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(user.department_id, None);
+    assert_eq!(item(LookupKind::Owner, linked.id).await.department_id, None);
+
+    // In use as a department or a contact: not deletable.
+    let err = s
+        .delete_lookup(&ctx(), LookupKind::Department, department.id)
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("1 owner"), "{err}");
+    assert!(err.to_string().contains("1 location"), "{err}");
+    let err = s
+        .delete_lookup(&ctx(), LookupKind::Owner, owner.id)
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("department contact"), "{err}");
+}
+
+#[tokio::test]
 async fn linked_owners_follow_their_user_and_are_managed_with_the_account() {
     let h = harness().await;
     let s = h.store.as_ref();
@@ -3340,6 +3566,7 @@ async fn linked_owners_follow_their_user_and_are_managed_with_the_account() {
         email: None,
         role: Role::Viewer,
         is_active: on,
+        department_id: None,
     };
     let off = s
         .update_user(&ctx(), val.id, val.row_version, update(&val, false))
@@ -3516,8 +3743,51 @@ async fn currency_symbol_defaults_to_dollar_and_is_audited() {
 /// calibrations, a file, another user, settings, and their audit entries.
 async fn populate(store: &dyn Store) {
     let provider = provider(store).await;
+    // Contact details, with a department and an owner pointing at each other.
+    let department = store
+        .create_lookup(&ctx(), LookupKind::Department, lookup("Metrology"))
+        .await
+        .unwrap();
+    let owner = store
+        .create_lookup(
+            &ctx(),
+            LookupKind::Owner,
+            LookupInput {
+                email: Some("pat@example.com".into()),
+                department_id: Some(department.id),
+                ..lookup("Pat Doe")
+            },
+        )
+        .await
+        .unwrap();
+    store
+        .update_lookup(
+            &ctx(),
+            LookupKind::Department,
+            department.id,
+            LookupInput {
+                contact_owner_id: Some(owner.id),
+                ..lookup("Metrology")
+            },
+        )
+        .await
+        .unwrap();
+    store
+        .create_lookup(
+            &ctx(),
+            LookupKind::Manufacturer,
+            LookupInput {
+                phone: Some("+1 555 0100".into()),
+                email: Some("service@fluke.example".into()),
+                address: Some("6920 Seaway Blvd\nEverett, WA 98203".into()),
+                ..lookup("Fluke")
+            },
+        )
+        .await
+        .unwrap();
     let mut location = lookup("Lab 2");
     location.description = Some("Second floor".into());
+    location.department_id = Some(department.id);
     let location = store
         .create_lookup(&ctx(), LookupKind::Location, location)
         .await
@@ -3563,8 +3833,22 @@ async fn populate(store: &dyn Store) {
         )
         .await
         .unwrap();
+    let tech = store
+        .create_user(
+            &ctx(),
+            NewUser {
+                department_id: Some(department.id),
+                ..new_user("tech", Role::Technician)
+            },
+        )
+        .await
+        .unwrap();
+    let tech_owner = store
+        .create_lookup(&ctx(), LookupKind::Owner, lookup("Tech Person"))
+        .await
+        .unwrap();
     store
-        .create_user(&ctx(), new_user("tech", Role::Technician))
+        .link_user_owner(&ctx(), tech.id, Some(tech_owner.id))
         .await
         .unwrap();
     store

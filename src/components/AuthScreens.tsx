@@ -180,6 +180,7 @@ export function SetupScreen({ onDone }: { onDone: () => void }) {
         username,
         display_name: displayName,
         email: email || null,
+        department_id: null,
         role: "admin",
         password,
         must_change_password: false,

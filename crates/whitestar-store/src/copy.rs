@@ -48,6 +48,9 @@ pub async fn copy_database(
     })
 }
 
+/// Added to a backup's file name while it's being written.
+pub(crate) const BACKUP_IN_PROGRESS: &str = ".partial";
+
 /// Backs everything in `source` up to a new SQLite file at `path`, replacing any file
 /// already there, and notes the time in `source` for the backup reminder.
 ///
@@ -64,7 +67,7 @@ pub async fn back_up_to_sqlite(
         .ok_or_else(|| Error::validation("path", "Choose a file to back up to."))?
         .to_string_lossy()
         .into_owned();
-    let partial = path.with_file_name(format!("{file_name}.partial"));
+    let partial = path.with_file_name(format!("{file_name}{BACKUP_IN_PROGRESS}"));
     remove_sqlite_files(&partial)
         .map_err(|e| Error::Database(format!("Couldn't write to {}: {e}", partial.display())))?;
 
@@ -93,8 +96,8 @@ pub async fn back_up_to_sqlite(
             return Err(e);
         }
     };
-    // Closing the last connection folds SQLite's write-ahead log into the file. If it's
-    // still there, the file alone isn't the whole backup.
+    // Written without a write-ahead log (see `sqlite_pool`), so this is only a safeguard:
+    // with one beside it, the file alone wouldn't be the whole backup.
     if sidecar(&partial, "-wal").exists() {
         remove_sqlite_files(&partial).ok();
         return Err(Error::Database(

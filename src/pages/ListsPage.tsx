@@ -10,6 +10,17 @@ import { EMPTY, LOOKUP_KINDS, lookupKindMeta } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import { useAuth } from "../lib/auth";
 
+/** A name or number with an email under it, either of which may be missing. */
+function Contact({ name, detail }: { name: string | null; detail: string | null }) {
+  if (!name && !detail) return <>{EMPTY}</>;
+  return (
+    <>
+      {name ?? detail}
+      {name && detail && <div className="text-xs text-muted">{detail}</div>}
+    </>
+  );
+}
+
 function LookupTable({ kind }: { kind: LookupKind }) {
   const { data, error, loading, reload } = useAsync(() => api.listLookups(kind, true), [kind]);
   const [dialog, setDialog] = useState<{ open: boolean; item?: LookupItem }>({ open: false });
@@ -61,6 +72,11 @@ function LookupTable({ kind }: { kind: LookupKind }) {
                 <Table.Column isRowHeader>Name</Table.Column>
                 <Table.Column>Description</Table.Column>
                 {kind === "provider" && <Table.Column>Type</Table.Column>}
+                {kind === "provider" && <Table.Column>Point of contact</Table.Column>}
+                {kind === "manufacturer" && <Table.Column>Service department</Table.Column>}
+                {(kind === "owner" || kind === "location") && <Table.Column>Department</Table.Column>}
+                {kind === "owner" && <Table.Column>Email</Table.Column>}
+                {kind === "department" && <Table.Column>Point of contact</Table.Column>}
                 {kind === "status" && <Table.Column>Due tracking</Table.Column>}
                 {kind === "service_type" && <Table.Column>Calibration</Table.Column>}
                 <Table.Column>State</Table.Column>
@@ -92,6 +108,18 @@ function LookupTable({ kind }: { kind: LookupKind }) {
                     {kind === "provider" && (
                       <Table.Cell>{item.is_internal ? "Internal" : "Outside vendor"}</Table.Cell>
                     )}
+                    {(kind === "provider" || kind === "department") && (
+                      <Table.Cell>
+                        <Contact name={item.contact_name} detail={item.email} />
+                      </Table.Cell>
+                    )}
+                    {kind === "manufacturer" && (
+                      <Table.Cell>
+                        <Contact name={item.phone} detail={item.email} />
+                      </Table.Cell>
+                    )}
+                    {(kind === "owner" || kind === "location") && <Table.Cell>{item.department_name ?? EMPTY}</Table.Cell>}
+                    {kind === "owner" && <Table.Cell>{item.email ?? EMPTY}</Table.Cell>}
                     {kind === "status" && <Table.Cell>{item.tracks_due ? "Tracked" : "Excluded"}</Table.Cell>}
                     {kind === "service_type" && (
                       <Table.Cell>

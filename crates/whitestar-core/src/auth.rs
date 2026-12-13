@@ -190,6 +190,9 @@ pub struct User {
     /// The Owner entry this account is (linked by an administrator), if any.
     pub owner_id: Option<Id>,
     pub owner_name: Option<String>,
+    /// The department the person works in. Optional: not everyone has one.
+    pub department_id: Option<Id>,
+    pub department_name: Option<String>,
     pub row_version: i64,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
@@ -211,6 +214,8 @@ pub struct NewUser {
     pub role: Role,
     pub password: String,
     pub must_change_password: bool,
+    #[serde(default)]
+    pub department_id: Option<Id>,
 }
 
 impl NewUser {
@@ -231,6 +236,9 @@ impl NewUser {
         if self.display_name.is_empty() {
             errors.push(FieldError::new("display_name", "Name is required."));
         }
+        if let Err(Error::Validation(mut e)) = crate::model::check_email(&self.email, "email") {
+            errors.append(&mut e);
+        }
         if let Err(Error::Validation(mut e)) = policy.check(&self.username, &self.password) {
             errors.append(&mut e);
         }
@@ -250,6 +258,8 @@ pub struct UserUpdate {
     pub email: Option<String>,
     pub role: Role,
     pub is_active: bool,
+    #[serde(default)]
+    pub department_id: Option<Id>,
 }
 
 impl UserUpdate {
@@ -263,7 +273,7 @@ impl UserUpdate {
         if self.display_name.is_empty() {
             return Err(Error::validation("display_name", "Name is required."));
         }
-        Ok(())
+        crate::model::check_email(&self.email, "email")
     }
 }
 
@@ -388,6 +398,7 @@ mod tests {
             role: Role::Viewer,
             password: "x".into(),
             must_change_password: true,
+            department_id: None,
         };
         let Err(Error::Validation(errors)) = u.normalize(&PasswordPolicy::default()) else {
             panic!()

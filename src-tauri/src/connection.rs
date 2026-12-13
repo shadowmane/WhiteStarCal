@@ -549,6 +549,7 @@ mod tests {
                 role: Role::Admin,
                 password: "a long password".into(),
                 must_change_password: false,
+                department_id: None,
             })
             .await
             .unwrap();

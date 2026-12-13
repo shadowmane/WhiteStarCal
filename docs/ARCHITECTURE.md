@@ -194,7 +194,7 @@ which may repeat), `TRUE`/`FALSE`, `LOWER()` for case-insensitive comparison, an
 
 | Backend | Driver | Schema | Windows login |
 |---|---|---|---|
-| SQLite | sqlx | `migrations/sqlite` (versions 1 to 25) | n/a (a file) |
+| SQLite | sqlx | `migrations/sqlite` (versions 1 to 26) | n/a (a file) |
 | PostgreSQL 12+ | sqlx | `migrations/postgres` (5 onward) | No. Use a database account; a blank password falls back to the user's `pgpass.conf`. |
 | MySQL 8 / MariaDB 10.5+ | sqlx | `migrations/mysql` (5 onward) | No. Use a database account. |
 | SQL Server 2016+ / Azure SQL | tiberius | `migrations/mssql` (5 onward), run by White Star Calibration's own migrator | **Yes** (SSPI: each person's own Windows account, no stored password) |
@@ -406,6 +406,24 @@ Administrators. **Request instrument** on an item's page asks its holder to hand
 requester's own Owner entry, so it needs the requester to be linked. A linked owner can't be edited
 or deleted on the Lists page (it's managed with the account), and it's active exactly when its
 user is: deactivating or reactivating the user, or linking, sets it.
+
+**Contact details** (schema 26). The pick lists carry contact details, shown in a card when the
+pointer rests on (or keyboard focus reaches) an item's Manufacturer, Location, Department, or Owner,
+or a service record's provider in the item's service history:
+
+* Calibration providers: a point of contact (name and email), and an outside provider's address.
+* Manufacturers: the service department's phone, email, and address.
+* Owners: email and department. A linked owner has its user's: users have an optional department
+  (Users page) beside their email.
+* Departments: a point of contact chosen from the Owners list; the card shows that owner's
+  current email, so it follows changes to it.
+* Locations: the department they belong to, with that department's contact on the card.
+
+Addresses are one free-form box, since street/city/state/ZIP doesn't fit every country. A
+department that owners, locations, or users belong to, or an owner who is a department's contact,
+can't be deleted (make it inactive instead). Departments and owners point at each other, so a copy
+between databases fills in those links (and `assets.parent_id`, `users.department_id`, and
+`locations.department_id`) after every row is in.
 
 ## Reservations
 

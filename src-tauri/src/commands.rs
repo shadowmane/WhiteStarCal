@@ -1539,6 +1539,7 @@ mod tests {
             role,
             password: "a long password".into(),
             must_change_password: false,
+            department_id: None,
         };
         let admin = store
             .create_first_admin(new("admin", Role::Admin))
@@ -1622,6 +1623,7 @@ mod tests {
                     email: None,
                     role: Role::Viewer,
                     is_active: false,
+                    department_id: None,
                 },
             )
             .await

@@ -34,4 +34,30 @@ status_role: StatusRole | null,
 /**
  * Owners only: the user account linked to this Owner entry.
  */
-user_id: number | null, user_name: string | null, };
+user_id: number | null, user_name: string | null, 
+/**
+ * Providers: the point of contact. Departments: the contact owner's name.
+ */
+contact_name: string | null, 
+/**
+ * Departments only: the Owner entry that is the point of contact.
+ */
+contact_owner_id: number | null, 
+/**
+ * Providers: the contact's email. Manufacturers: the service department's. Owners:
+ * theirs (their account's, when linked to one). Departments: the contact owner's.
+ */
+email: string | null, 
+/**
+ * Manufacturers only: the service department's phone number.
+ */
+phone: string | null, 
+/**
+ * Outside providers and manufacturers: the address, as one or more lines.
+ */
+address: string | null, 
+/**
+ * Owners and locations: the department they belong to (for an owner linked to a
+ * user account, the account's).
+ */
+department_id: number | null, department_name: string | null, };

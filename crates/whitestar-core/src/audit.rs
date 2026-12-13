@@ -263,6 +263,28 @@ pub fn lookup_snapshot(l: &LookupItem) -> Snapshot {
     if let Some(v) = l.is_repair {
         s.push(("Repair", yes_no(v)));
     }
+    let department = || l.department_name.clone();
+    use crate::model::LookupKind;
+    match l.kind {
+        LookupKind::Provider => {
+            s.push(("Point of contact", l.contact_name.clone()));
+            s.push(("Contact email", l.email.clone()));
+            s.push(("Address", l.address.clone()));
+        }
+        LookupKind::Manufacturer => {
+            s.push(("Service phone", l.phone.clone()));
+            s.push(("Service email", l.email.clone()));
+            s.push(("Address", l.address.clone()));
+        }
+        // A linked owner's email and department are the account's, audited with it.
+        LookupKind::Owner if l.user_id.is_none() => {
+            s.push(("Email", l.email.clone()));
+            s.push(("Department", department()));
+        }
+        LookupKind::Department => s.push(("Point of contact", l.contact_name.clone())),
+        LookupKind::Location => s.push(("Department", department())),
+        _ => {}
+    }
     s
 }
 
@@ -285,6 +307,7 @@ pub fn user_snapshot(u: &User) -> Snapshot {
         ("Username", Some(u.username.clone())),
         ("Name", Some(u.display_name.clone())),
         ("Email", u.email.clone()),
+        ("Department", u.department_name.clone()),
         ("Role", Some(u.role.to_string())),
         ("Active", yes_no(u.is_active)),
         ("Must change password", yes_no(u.must_change_password)),

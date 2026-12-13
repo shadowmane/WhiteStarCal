@@ -21,4 +21,8 @@ reset_requested_at: string | null,
 /**
  * The Owner entry this account is (linked by an administrator), if any.
  */
-owner_id: number | null, owner_name: string | null, row_version: number, created_at: string, updated_at: string, };
+owner_id: number | null, owner_name: string | null, 
+/**
+ * The department the person works in. Optional: not everyone has one.
+ */
+department_id: number | null, department_name: string | null, row_version: number, created_at: string, updated_at: string, };

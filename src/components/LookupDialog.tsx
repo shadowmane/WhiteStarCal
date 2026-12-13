@@ -8,7 +8,9 @@ import { lookupKindMeta } from "../lib/format";
 import { emptyLookupInput, type FieldErrors, fieldErrors, lookupToInput } from "../lib/forms";
 import { Trash2 } from "lucide-react";
 import { ConfirmDialog } from "./ConfirmDialog";
-import { SwitchInput, TextAreaInput, TextInput } from "./fields";
+import { SelectInput, SwitchInput, TextAreaInput, TextInput } from "./fields";
+import { useAsync } from "../lib/useAsync";
+import { lookupOptions, type LookupMap } from "../lib/lookups";
 
 /** Add or edit one entry in a pick list. */
 export function LookupDialog({
@@ -35,6 +37,16 @@ export function LookupDialog({
   const [formError, setFormError] = useState<string>();
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  // The list this kind's entries point at: departments for owners and locations, owners
+  // for departments.
+  const linked: LookupKind | null =
+    kind === "owner" || kind === "location" ? "department" : kind === "department" ? "owner" : null;
+  const links = useAsync(
+    () => (isOpen && linked ? api.listLookups(linked, true) : Promise.resolve([])),
+    [isOpen, linked],
+  );
+  const linkedMap = (linked ? { [linked]: links.data ?? [] } : {}) as LookupMap;
+  const contact = kind === "department" ? links.data?.find((o) => o.id === input.contact_owner_id) : undefined;
 
   useEffect(() => {
     if (!isOpen) return;
@@ -56,7 +68,15 @@ export function LookupDialog({
     }
     setSaving(true);
     try {
-      const payload = { ...input, description: input.description?.trim() || null };
+      const blank = (v: string | null) => v?.trim() || null;
+      const payload = {
+        ...input,
+        description: blank(input.description),
+        contact_name: blank(input.contact_name),
+        email: blank(input.email),
+        phone: blank(input.phone),
+        address: blank(input.address),
+      };
       const saved = item
         ? await api.updateLookup(kind, item.id, payload)
         : await api.createLookup(kind, payload);
@@ -129,6 +149,94 @@ export function LookupDialog({
                     description="An in-house technician or lab rather than an outside vendor."
                     isSelected={!!input.is_internal}
                     onChange={(v) => set("is_internal", v)}
+                  />
+                )}
+                {kind === "provider" && (
+                  <>
+                    <TextInput
+                      label="Point of contact"
+                      value={input.contact_name ?? ""}
+                      onChange={(v) => set("contact_name", v)}
+                      error={errors.contact_name}
+                      maxLength={100}
+                    />
+                    <TextInput
+                      label="Point of contact email"
+                      type="email"
+                      value={input.email ?? ""}
+                      onChange={(v) => set("email", v)}
+                      error={errors.email}
+                    />
+                    {!input.is_internal && (
+                      <TextAreaInput
+                        label="Address"
+                        value={input.address ?? ""}
+                        onChange={(v) => set("address", v)}
+                        error={errors.address}
+                        rows={3}
+                      />
+                    )}
+                  </>
+                )}
+                {kind === "manufacturer" && (
+                  <>
+                    <TextInput
+                      label="Service department phone"
+                      value={input.phone ?? ""}
+                      onChange={(v) => set("phone", v)}
+                      error={errors.phone}
+                      maxLength={50}
+                    />
+                    <TextInput
+                      label="Service department email"
+                      type="email"
+                      value={input.email ?? ""}
+                      onChange={(v) => set("email", v)}
+                      error={errors.email}
+                    />
+                    <TextAreaInput
+                      label="Address"
+                      value={input.address ?? ""}
+                      onChange={(v) => set("address", v)}
+                      error={errors.address}
+                      rows={3}
+                    />
+                  </>
+                )}
+                {kind === "owner" && (
+                  <TextInput
+                    label="Email"
+                    type="email"
+                    value={input.email ?? ""}
+                    onChange={(v) => set("email", v)}
+                    error={errors.email}
+                  />
+                )}
+                {(kind === "owner" || kind === "location") && (
+                  <SelectInput<number>
+                    label="Department"
+                    value={input.department_id}
+                    onChange={(v) => set("department_id", v)}
+                    options={lookupOptions(linkedMap, "department", input.department_id)}
+                    placeholder="None"
+                    error={errors.department_id}
+                  />
+                )}
+                {kind === "department" && (
+                  <SelectInput<number>
+                    label="Point of contact"
+                    value={input.contact_owner_id}
+                    onChange={(v) => set("contact_owner_id", v)}
+                    options={lookupOptions(linkedMap, "owner", input.contact_owner_id)}
+                    placeholder="None"
+                    error={errors.contact_owner_id}
+                    description={
+                      input.contact_owner_id == null
+                        ? "Chosen from the Owners list. Their email is shown with it."
+                        : contact?.email
+                          ? `Email: ${contact.email} (from the Owners list)`
+                          : "This owner has no email yet. Add one on the Owners tab."
+                    }
                   />
                 )}
                 {kind === "service_type" && (

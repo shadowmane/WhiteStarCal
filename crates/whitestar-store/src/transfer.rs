@@ -41,8 +41,8 @@ macro_rules! lookup_columns {
     };
 }
 
-/// Every table, parents before children so inserts satisfy foreign keys.
-/// (`assets.parent_id` points at the same table; import fills it in a second pass.)
+/// Every table, parents before children so inserts satisfy foreign keys. The links in
+/// [`DEFERRED`] point at the same table or at a later one; import fills them in last.
 pub(crate) const TABLES: &[TableSpec] = &[
     TableSpec {
         name: "users",
@@ -64,37 +64,43 @@ pub(crate) const TABLES: &[TableSpec] = &[
             ("signature", Text),
             ("reset_requested_at", Time),
             ("password_changed_at", Time),
+            ("department_id", Int),
         ],
     },
     TableSpec {
         name: "locations",
         label: "Locations",
         identity: true,
-        columns: lookup_columns!(),
+        columns: lookup_columns!("department_id" as Int),
     },
     TableSpec {
         name: "departments",
         label: "Departments",
         identity: true,
-        columns: lookup_columns!(),
+        columns: lookup_columns!("contact_owner_id" as Int),
     },
     TableSpec {
         name: "owners",
         label: "Owners",
         identity: true,
-        columns: lookup_columns!(),
+        columns: lookup_columns!("user_id" as Int, "email" as Text, "department_id" as Int),
     },
     TableSpec {
         name: "manufacturers",
         label: "Manufacturers",
         identity: true,
-        columns: lookup_columns!(),
+        columns: lookup_columns!("phone" as Text, "email" as Text, "address" as Text),
     },
     TableSpec {
         name: "calibration_providers",
         label: "Calibration providers",
         identity: true,
-        columns: lookup_columns!("is_internal"),
+        columns: lookup_columns!(
+            "is_internal",
+            "contact_name" as Text,
+            "email" as Text,
+            "address" as Text
+        ),
     },
     TableSpec {
         name: "asset_statuses",
@@ -289,6 +295,14 @@ pub(crate) const TABLES: &[TableSpec] = &[
     },
 ];
 
+/// Links import leaves empty until every row exists: (table, column).
+const DEFERRED: &[(&str, &str)] = &[
+    ("assets", "parent_id"),
+    ("users", "department_id"),
+    ("locations", "department_id"),
+    ("departments", "contact_owner_id"),
+];
+
 /// Tables a fresh database fills with defaults; an import replaces their contents.
 const SEEDED: &[&str] = &["asset_statuses", "service_types", "app_settings"];
 
@@ -413,6 +427,8 @@ pub(crate) async fn import(conn: &mut Conn, data: &DataSet) -> Result<()> {
             .await?;
     }
 
+    // (table, column, row id, value) for the links in DEFERRED.
+    let mut links: Vec<(&str, &str, i64, i64)> = Vec::new();
     for table in &data.tables {
         let spec = spec(&table.table)?;
         // Columns are matched by name, so both sides need not list them in the same order.
@@ -430,9 +446,13 @@ pub(crate) async fn import(conn: &mut Conn, data: &DataSet) -> Result<()> {
         if table.rows.is_empty() {
             continue;
         }
-        let parent_col = (table.table == "assets")
-            .then(|| types.iter().position(|(c, _)| *c == "parent_id"))
-            .flatten();
+        let deferred: Vec<usize> = types
+            .iter()
+            .enumerate()
+            .filter(|(_, (c, _))| DEFERRED.contains(&(spec.name, *c)))
+            .map(|(i, _)| i)
+            .collect();
+        let id_col = types.iter().position(|(c, _)| *c == "id");
 
         if dialect == Dialect::Mssql && spec.identity {
             conn.batch(&format!("SET IDENTITY_INSERT {} ON", table.table))
@@ -458,8 +478,13 @@ pub(crate) async fn import(conn: &mut Conn, data: &DataSet) -> Result<()> {
                     if i > 0 {
                         sql.push_str(", ");
                     }
-                    // Parents are linked after every asset exists.
-                    let value = if Some(i) == parent_col {
+                    // Linked after every row exists.
+                    let value = if deferred.contains(&i) {
+                        if let (Some(Cell::Int(id)), Cell::Int(target)) =
+                            (id_col.map(|c| &row[c]), cell)
+                        {
+                            links.push((spec.name, column, *id, *target));
+                        }
                         Value::Int(None)
                     } else {
                         to_value(cell, *ty, &table.table, column)?
@@ -477,21 +502,6 @@ pub(crate) async fn import(conn: &mut Conn, data: &DataSet) -> Result<()> {
                 .await?;
         }
 
-        if let Some(p) = parent_col {
-            let id_col = types.iter().position(|(c, _)| *c == "id");
-            for row in &table.rows {
-                if let (Some(Cell::Int(id)), Some(Cell::Int(parent))) =
-                    (id_col.map(|i| &row[i]), row.get(p))
-                {
-                    conn.execute(
-                        "UPDATE assets SET parent_id = ?2 WHERE id = ?1",
-                        params![*id, *parent],
-                    )
-                    .await?;
-                }
-            }
-        }
-
         // PostgreSQL identity sequences don't notice explicit ids; move them past the max.
         if dialect == Dialect::Postgres && spec.identity {
             conn.batch(&format!(
@@ -502,5 +512,82 @@ pub(crate) async fn import(conn: &mut Conn, data: &DataSet) -> Result<()> {
             .await?;
         }
     }
+    for (table, column, id, target) in links {
+        conn.execute(
+            &format!("UPDATE {table} SET {column} = ?2 WHERE id = ?1"),
+            params![id, target],
+        )
+        .await?;
+    }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::DatabaseConfig;
+    use crate::store::SqlStore;
+
+    /// Columns left out on purpose: who is signed in where belongs to the database in use,
+    /// not to a copy of it.
+    const NOT_COPIED: &[(&str, &str)] = &[
+        ("users", "session_id"),
+        ("users", "session_computer"),
+        ("users", "session_started_at"),
+        ("users", "session_seen_at"),
+        ("users", "session_ended_by"),
+        ("users", "session_ended_at"),
+    ];
+
+    /// Every column of every table is copied, so a new column can't be left behind.
+    #[tokio::test]
+    async fn every_table_and_column_is_copied() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = SqlStore::open(&DatabaseConfig::Sqlite {
+            path: dir.path().join("columns.db").display().to_string(),
+        })
+        .await
+        .unwrap();
+        let mut conn = store.conn().await.unwrap();
+        let names = |rows: Vec<Row>, col: &str| -> Vec<String> {
+            let mut v: Vec<String> = rows.iter().map(|r| r.get::<String>(col).unwrap()).collect();
+            v.sort();
+            v
+        };
+        let tables = conn
+            .fetch_all(
+                "SELECT name FROM sqlite_master WHERE type = 'table'
+                   AND name NOT LIKE 'sqlite_%' AND name <> '_sqlx_migrations'",
+                params![],
+            )
+            .await
+            .unwrap();
+        let mut listed: Vec<String> = TABLES.iter().map(|t| t.name.to_string()).collect();
+        listed.sort();
+        assert_eq!(names(tables, "name"), listed);
+        for t in TABLES {
+            let actual = conn
+                .fetch_all(
+                    &format!("SELECT name FROM pragma_table_info('{}')", t.name),
+                    params![],
+                )
+                .await
+                .unwrap();
+            let mut copied: Vec<String> = t
+                .columns
+                .iter()
+                .map(|(c, _)| c.to_string())
+                .chain(
+                    NOT_COPIED
+                        .iter()
+                        .filter(|(table, _)| *table == t.name)
+                        .map(|(_, c)| c.to_string()),
+                )
+                .collect();
+            copied.sort();
+            assert_eq!(names(actual, "name"), copied, "{}", t.name);
+        }
+        drop(conn);
+        store.close().await;
+    }
 }

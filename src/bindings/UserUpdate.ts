@@ -4,4 +4,4 @@ import type { Role } from "./Role";
 /**
  * Fields an admin can change on an existing account. Passwords change separately.
  */
-export type UserUpdate = { display_name: string, email: string | null, role: Role, is_active: boolean, };
+export type UserUpdate = { display_name: string, email: string | null, role: Role, is_active: boolean, department_id: number | null, };

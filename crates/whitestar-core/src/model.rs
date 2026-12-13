@@ -799,9 +799,24 @@ pub struct LookupItem {
     /// Owners only: the user account linked to this Owner entry.
     pub user_id: Option<Id>,
     pub user_name: Option<String>,
+    /// Providers: the point of contact. Departments: the contact owner's name.
+    pub contact_name: Option<String>,
+    /// Departments only: the Owner entry that is the point of contact.
+    pub contact_owner_id: Option<Id>,
+    /// Providers: the contact's email. Manufacturers: the service department's. Owners:
+    /// theirs (their account's, when linked to one). Departments: the contact owner's.
+    pub email: Option<String>,
+    /// Manufacturers only: the service department's phone number.
+    pub phone: Option<String>,
+    /// Outside providers and manufacturers: the address, as one or more lines.
+    pub address: Option<String>,
+    /// Owners and locations: the department they belong to (for an owner linked to a
+    /// user account, the account's).
+    pub department_id: Option<Id>,
+    pub department_name: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct LookupInput {
     pub name: String,
@@ -814,12 +829,82 @@ pub struct LookupInput {
     pub counts_as_calibration: Option<bool>,
     #[serde(default)]
     pub is_repair: Option<bool>,
+    /// Providers: the point of contact.
+    #[serde(default)]
+    pub contact_name: Option<String>,
+    /// Departments: the Owner entry that is the point of contact.
+    #[serde(default)]
+    pub contact_owner_id: Option<Id>,
+    /// Providers, manufacturers, and owners.
+    #[serde(default)]
+    pub email: Option<String>,
+    /// Manufacturers.
+    #[serde(default)]
+    pub phone: Option<String>,
+    /// Outside providers and manufacturers.
+    #[serde(default)]
+    pub address: Option<String>,
+    /// Owners and locations.
+    #[serde(default)]
+    pub department_id: Option<Id>,
+}
+
+/// A plausible email address: something@something, no spaces. `field` names the error.
+pub fn check_email(email: &Option<String>, field: &str) -> Result<()> {
+    if let Some(e) = email {
+        let parts: Vec<&str> = e.split('@').collect();
+        if e.chars().count() > 254
+            || e.chars().any(char::is_whitespace)
+            || parts.len() != 2
+            || parts.iter().any(|p| p.is_empty())
+        {
+            return Err(Error::validation(
+                field,
+                "Enter an email address such as name@example.com.",
+            ));
+        }
+    }
+    Ok(())
 }
 
 impl LookupInput {
     pub fn normalize(&mut self) -> Result<()> {
         self.name = self.name.trim().to_string();
         clean(&mut self.description);
+        clean(&mut self.contact_name);
+        clean(&mut self.email);
+        clean(&mut self.phone);
+        // Lines trimmed, blank lines at either end dropped.
+        self.address = self
+            .address
+            .take()
+            .map(|a| {
+                a.lines()
+                    .map(str::trim)
+                    .collect::<Vec<_>>()
+                    .join("\n")
+                    .trim()
+                    .to_string()
+            })
+            .filter(|a| !a.is_empty());
+        check_email(&self.email, "email")?;
+        for (field, value, max, what) in [
+            (
+                "contact_name",
+                &self.contact_name,
+                100,
+                "The contact's name",
+            ),
+            ("phone", &self.phone, 50, "The phone number"),
+            ("address", &self.address, 1000, "The address"),
+        ] {
+            if value.as_ref().is_some_and(|v| v.chars().count() > max) {
+                return Err(Error::validation(
+                    field,
+                    format!("{what} must be {max} characters or fewer."),
+                ));
+            }
+        }
         if self.name.is_empty() {
             return Err(Error::validation("name", "Name is required."));
         }

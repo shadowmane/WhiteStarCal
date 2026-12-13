@@ -268,9 +268,14 @@ async fn sqlite_pool(path: &Path, create: bool) -> Result<sqlx::SqlitePool> {
     }
 
     // WAL is faster and allows readers during writes, but it does not work
-    // on network shares, so fall back to rollback journaling for UNC paths.
+    // on network shares, so fall back to rollback journaling for UNC paths. A backup
+    // being written uses it too, so the file is whole the moment it's closed, with no
+    // write-ahead log beside it to fold in.
     let on_network_share = path.to_string_lossy().starts_with(r"\\");
-    let (journal, sync) = if on_network_share {
+    let backup = path
+        .to_string_lossy()
+        .ends_with(crate::copy::BACKUP_IN_PROGRESS);
+    let (journal, sync) = if on_network_share || backup {
         (SqliteJournalMode::Delete, SqliteSynchronous::Full)
     } else {
         (SqliteJournalMode::Wal, SqliteSynchronous::Normal)
@@ -764,15 +769,18 @@ async fn prepare_service(
 // Lookups
 // ---------------------------------------------------------------------------
 
-/// Table name and the kind-specific editable flag columns. All are fixed strings chosen
-/// by `kind`, never user input, so formatting them into SQL is safe.
+/// Table name and the kind-specific editable columns (see [`lookup_extra`]). All are
+/// fixed strings chosen by `kind`, never user input, so formatting them into SQL is safe.
 fn lookup_table(kind: LookupKind) -> (&'static str, &'static [&'static str]) {
     match kind {
-        LookupKind::Location => ("locations", &[]),
-        LookupKind::Department => ("departments", &[]),
-        LookupKind::Owner => ("owners", &[]),
-        LookupKind::Manufacturer => ("manufacturers", &[]),
-        LookupKind::Provider => ("calibration_providers", &["is_internal"]),
+        LookupKind::Location => ("locations", &["department_id"]),
+        LookupKind::Department => ("departments", &["contact_owner_id"]),
+        LookupKind::Owner => ("owners", &["email", "department_id"]),
+        LookupKind::Manufacturer => ("manufacturers", &["phone", "email", "address"]),
+        LookupKind::Provider => (
+            "calibration_providers",
+            &["is_internal", "contact_name", "email", "address"],
+        ),
         LookupKind::Status => ("asset_statuses", &["tracks_due"]),
         LookupKind::ServiceType => ("service_types", &["counts_as_calibration", "is_repair"]),
     }
@@ -808,12 +816,67 @@ fn lookup_select(kind: LookupKind) -> String {
     } else {
         ("NULL", "NULL")
     };
+    // An owner linked to a user account has the account's email and department.
+    const OWNER_EMAIL: &str = "CASE WHEN o.user_id IS NULL THEN o.email
+                               ELSE (SELECT ou.email FROM users ou WHERE ou.id = o.user_id) END";
+    let (contact_name, contact_owner, email, phone, address, department) = match kind {
+        LookupKind::Provider => (
+            "contact_name",
+            "NULL",
+            "email".into(),
+            "NULL",
+            "address",
+            "NULL".into(),
+        ),
+        LookupKind::Manufacturer => (
+            "NULL",
+            "NULL",
+            "email".into(),
+            "phone",
+            "address",
+            "NULL".into(),
+        ),
+        LookupKind::Owner => (
+            "NULL",
+            "NULL",
+            OWNER_EMAIL.replace("o.", "owners."),
+            "NULL",
+            "NULL",
+            "CASE WHEN owners.user_id IS NULL THEN owners.department_id
+             ELSE (SELECT du.department_id FROM users du WHERE du.id = owners.user_id) END"
+                .to_string(),
+        ),
+        LookupKind::Department => (
+            "(SELECT co.name FROM owners co WHERE co.id = departments.contact_owner_id)",
+            "contact_owner_id",
+            format!(
+                "(SELECT {} FROM owners o WHERE o.id = departments.contact_owner_id)",
+                OWNER_EMAIL
+            ),
+            "NULL",
+            "NULL",
+            "NULL".into(),
+        ),
+        LookupKind::Location => (
+            "NULL",
+            "NULL",
+            "NULL".into(),
+            "NULL",
+            "NULL",
+            "department_id".into(),
+        ),
+        _ => ("NULL", "NULL", "NULL".into(), "NULL", "NULL", "NULL".into()),
+    };
     format!(
         "SELECT id, name, description, is_active, sort_order,
                 {internal} AS is_internal, {tracks} AS tracks_due,
                 {counts} AS counts_as_calibration, {extension} AS is_extension,
                 {repair} AS is_repair, {role} AS status_role,
-                {user} AS user_id, {user_name} AS user_name
+                {user} AS user_id, {user_name} AS user_name,
+                {contact_name} AS contact_name, {contact_owner} AS contact_owner_id,
+                {email} AS email, {phone} AS phone, {address} AS address,
+                {department} AS department_id,
+                (SELECT ld.name FROM departments ld WHERE ld.id = {department}) AS department_name
          FROM {table}"
     )
 }
@@ -834,6 +897,13 @@ fn map_lookup(row: &Row, kind: LookupKind) -> Result<LookupItem> {
         status_role: role_from(row)?,
         user_id: row.get("user_id")?,
         user_name: row.get("user_name")?,
+        contact_name: row.get("contact_name")?,
+        contact_owner_id: row.get("contact_owner_id")?,
+        email: row.get("email")?,
+        phone: row.get("phone")?,
+        address: row.get("address")?,
+        department_id: row.get("department_id")?,
+        department_name: row.get("department_name")?,
     })
 }
 
@@ -848,16 +918,79 @@ fn refuse_linked_owner(item: &LookupItem) -> Result<()> {
     }
 }
 
-/// The values for a kind's flag columns (in [`lookup_table`] order), applying defaults.
-fn lookup_extra(kind: LookupKind, input: &LookupInput) -> Vec<bool> {
+/// The values for a kind's own columns (in [`lookup_table`] order), applying defaults.
+fn lookup_extra(kind: LookupKind, input: &LookupInput) -> Vec<Value> {
     match kind {
-        LookupKind::Provider => vec![input.is_internal.unwrap_or(false)],
-        LookupKind::Status => vec![input.tracks_due.unwrap_or(true)],
-        LookupKind::ServiceType => vec![
+        LookupKind::Provider => {
+            let internal = input.is_internal.unwrap_or(false);
+            params![
+                internal,
+                &input.contact_name,
+                &input.email,
+                // Only outside providers have an address.
+                if internal {
+                    None
+                } else {
+                    input.address.clone()
+                }
+            ]
+        }
+        LookupKind::Manufacturer => params![&input.phone, &input.email, &input.address],
+        LookupKind::Owner => params![&input.email, input.department_id],
+        LookupKind::Department => params![input.contact_owner_id],
+        LookupKind::Location => params![input.department_id],
+        LookupKind::Status => params![input.tracks_due.unwrap_or(true)],
+        LookupKind::ServiceType => params![
             input.counts_as_calibration.unwrap_or(true),
             input.is_repair.unwrap_or(false),
         ],
-        _ => Vec::new(),
+    }
+}
+
+/// Checks that the department and contact chosen for a list entry exist.
+async fn check_lookup_links(conn: &mut Conn, kind: LookupKind, input: &LookupInput) -> Result<()> {
+    let department = matches!(kind, LookupKind::Owner | LookupKind::Location)
+        .then_some(input.department_id)
+        .flatten();
+    check_department(conn, department).await?;
+    if kind == LookupKind::Department
+        && let Some(owner) = input.contact_owner_id
+        && conn
+            .fetch_optional("SELECT 1 AS n FROM owners WHERE id = ?1", params![owner])
+            .await?
+            .is_none()
+    {
+        return Err(Error::validation(
+            "contact_owner_id",
+            "That owner no longer exists. Choose another.",
+        ));
+    }
+    Ok(())
+}
+
+/// Checks that a chosen department exists.
+async fn check_department(conn: &mut Conn, department: Option<Id>) -> Result<()> {
+    if let Some(id) = department
+        && conn
+            .fetch_optional("SELECT 1 AS n FROM departments WHERE id = ?1", params![id])
+            .await?
+            .is_none()
+    {
+        return Err(Error::validation(
+            "department_id",
+            "That department no longer exists. Choose another.",
+        ));
+    }
+    Ok(())
+}
+
+/// "a", "a and b", or "a, b, and c".
+fn join_and(items: &[String]) -> String {
+    match items {
+        [] => String::new(),
+        [one] => one.clone(),
+        [a, b] => format!("{a} and {b}"),
+        [rest @ .., last] => format!("{}, and {last}", rest.join(", ")),
     }
 }
 
@@ -867,8 +1000,16 @@ type Usage = (&'static str, &'static str, &'static str);
 fn lookup_usage(kind: LookupKind) -> &'static [Usage] {
     match kind {
         LookupKind::Location => &[("assets", "location_id", "item")],
-        LookupKind::Department => &[("assets", "department_id", "item")],
-        LookupKind::Owner => &[("assets", "owner_id", "item")],
+        LookupKind::Department => &[
+            ("assets", "department_id", "item"),
+            ("owners", "department_id", "owner"),
+            ("locations", "department_id", "location"),
+            ("users", "department_id", "user account"),
+        ],
+        LookupKind::Owner => &[
+            ("assets", "owner_id", "item"),
+            ("departments", "contact_owner_id", "department contact"),
+        ],
         LookupKind::Manufacturer => &[
             ("assets", "manufacturer_id", "item"),
             ("calibration_records", "manufacturer_id", "service record"),
@@ -974,7 +1115,8 @@ async fn fetch_lookup(conn: &mut Conn, kind: LookupKind, id: Id) -> Result<Looku
 const USER_COLUMNS: &str =
     "id, username, display_name, email, role, is_active, must_change_password,
                             last_sign_in_at, password_changed_at, reset_requested_at, row_version,
-                            created_at, updated_at,
+                            created_at, updated_at, department_id,
+                            (SELECT ud.name FROM departments ud WHERE ud.id = users.department_id) AS department_name,
                             (SELECT lo.id FROM owners lo WHERE lo.user_id = users.id) AS owner_id,
                             (SELECT lo.name FROM owners lo WHERE lo.user_id = users.id) AS owner_name";
 
@@ -992,6 +1134,8 @@ fn map_user(row: &Row) -> Result<User> {
         reset_requested_at: row.get("reset_requested_at")?,
         owner_id: row.get("owner_id")?,
         owner_name: row.get("owner_name")?,
+        department_id: row.get("department_id")?,
+        department_name: row.get("department_name")?,
         row_version: row.get("row_version")?,
         created_at: row.get("created_at")?,
         updated_at: row.get("updated_at")?,
@@ -1017,10 +1161,12 @@ async fn active_admin_count(conn: &mut Conn) -> Result<i64> {
 
 async fn insert_user(conn: &mut Conn, input: &NewUser) -> Result<Id> {
     let hash = hash_password(&input.password)?;
+    check_department(conn, input.department_id).await?;
     conn.insert(
         "INSERT INTO users (username, display_name, email, role, password_hash,
-                            must_change_password, password_changed_at, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7, ?7)",
+                            must_change_password, password_changed_at, created_at, updated_at,
+                            department_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7, ?7, ?8)",
         params![
             &input.username,
             &input.display_name,
@@ -1028,7 +1174,8 @@ async fn insert_user(conn: &mut Conn, input: &NewUser) -> Result<Id> {
             input.role.as_str(),
             hash,
             input.must_change_password,
-            now()
+            now(),
+            input.department_id
         ],
     )
     .await
@@ -2207,10 +2354,12 @@ impl Store for SqlStore {
             ));
         }
 
+        check_department(&mut tx, input.department_id).await?;
         let changed = tx
             .execute(
                 "UPDATE users SET display_name = ?3, email = ?4, role = ?5, is_active = ?6,
-                                  updated_at = ?7, row_version = row_version + 1
+                                  updated_at = ?7, department_id = ?8,
+                                  row_version = row_version + 1
                  WHERE id = ?1 AND row_version = ?2",
                 params![
                     id,
@@ -2219,7 +2368,8 @@ impl Store for SqlStore {
                     &input.email,
                     input.role.as_str(),
                     input.is_active,
-                    now()
+                    now(),
+                    input.department_id
                 ],
             )
             .await?;
@@ -2619,8 +2769,9 @@ impl Store for SqlStore {
             input.sort_order,
             now()
         ];
-        values.extend(extra.into_iter().map(Value::from));
+        values.extend(extra);
         let mut tx = self.begin().await?;
+        check_lookup_links(&mut tx, kind, &input).await?;
         let id = tx
             .insert(&sql, values)
             .await
@@ -2659,6 +2810,7 @@ impl Store for SqlStore {
         let mut tx = self.begin().await?;
         let before = fetch_lookup(&mut tx, kind, id).await?;
         refuse_linked_owner(&before)?;
+        check_lookup_links(&mut tx, kind, &input).await?;
         // The built-in Calibration Extension type never counts as a calibration.
         if before.is_extension == Some(true) {
             input.counts_as_calibration = Some(false);
@@ -2677,7 +2829,7 @@ impl Store for SqlStore {
             input.sort_order,
             now()
         ];
-        values.extend(extra.into_iter().map(Value::from));
+        values.extend(extra);
         tx.execute(&sql, values)
             .await
             .map_err(|e| write_err(e, || format!("'{}' is already in this list.", input.name)))?;
@@ -2740,7 +2892,7 @@ impl Store for SqlStore {
             return Err(Error::Conflict(format!(
                 "'{}' is used by {} (including archived ones), so it can't be deleted. Make it inactive instead.",
                 item.name,
-                uses.join(" and ")
+                join_and(&uses)
             )));
         }
         if matches!(kind, LookupKind::Status | LookupKind::ServiceType)

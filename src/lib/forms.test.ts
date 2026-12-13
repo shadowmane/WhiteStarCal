@@ -82,6 +82,13 @@ describe("pickable", () => {
     status_role: null,
     user_id: null,
     user_name: null,
+    contact_name: null,
+    contact_owner_id: null,
+    email: null,
+    phone: null,
+    address: null,
+    department_id: null,
+    department_name: null,
   });
 
   it("offers active entries plus the current value even if inactive", () => {

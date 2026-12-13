@@ -20,6 +20,7 @@ import { Link, useNavigate, useParams } from "react-router";
 import type { Asset } from "../bindings/Asset";
 import type { CalibrationRecord } from "../bindings/CalibrationRecord";
 import { CalibrationDialog } from "../components/CalibrationDialog";
+import { ContactHover } from "../components/ContactHover";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { ToggleSwitch } from "../components/fields";
 import { CollapsibleCard, EmptyNote, ErrorAlert, Loading, Money, StatusChip } from "../components/common";
@@ -201,7 +202,13 @@ function HistoryCard({
                     </Table.Cell>
                     <Table.Cell>{r.service_type_name}</Table.Cell>
                     <Table.Cell>
-                      {r.calibrated_by_name ?? EMPTY}
+                      {r.calibrated_by && r.calibrated_by_name ? (
+                        <ContactHover kind={r.calibrated_by} id={r.calibrated_by_id}>
+                          {r.calibrated_by_name}
+                        </ContactHover>
+                      ) : (
+                        EMPTY
+                      )}
                       {r.technician && <div className="text-xs text-muted">{r.technician}</div>}
                     </Table.Cell>
                     <Table.Cell>
@@ -405,13 +412,37 @@ export function AssetDetailPage() {
           </Card.Header>
           <Card.Content>
             <dl className="grid grid-cols-2 gap-x-6 gap-y-4 md:grid-cols-3">
-              <Detail label="Manufacturer">{asset.manufacturer_name}</Detail>
+              <Detail label="Manufacturer">
+                {asset.manufacturer_name && (
+                  <ContactHover kind="manufacturer" id={asset.manufacturer_id}>
+                    {asset.manufacturer_name}
+                  </ContactHover>
+                )}
+              </Detail>
               <Detail label="Model number">{asset.model_number}</Detail>
               <Detail label="Serial number">{asset.serial_number}</Detail>
               <Detail label="Status">{asset.status_name}</Detail>
-              <Detail label="Location">{asset.location_name}</Detail>
-              <Detail label="Department">{asset.department_name}</Detail>
-              <Detail label="Owner">{asset.owner_name}</Detail>
+              <Detail label="Location">
+                {asset.location_name && (
+                  <ContactHover kind="location" id={asset.location_id}>
+                    {asset.location_name}
+                  </ContactHover>
+                )}
+              </Detail>
+              <Detail label="Department">
+                {asset.department_name && (
+                  <ContactHover kind="department" id={asset.department_id}>
+                    {asset.department_name}
+                  </ContactHover>
+                )}
+              </Detail>
+              <Detail label="Owner">
+                {asset.owner_name && (
+                  <ContactHover kind="owner" id={asset.owner_id}>
+                    {asset.owner_name}
+                  </ContactHover>
+                )}
+              </Detail>
               {!isSystem && (
                 <Detail label="Part of System">
                   {asset.parent_id ? (
